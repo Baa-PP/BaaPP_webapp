@@ -1,32 +1,6 @@
-import { useEffect, useRef } from 'react';
-import * as echarts from 'echarts/core';
-import { BarChart, LineChart, type BarSeriesOption, type LineSeriesOption } from 'echarts/charts';
-import {
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  type GridComponentOption,
-  type LegendComponentOption,
-  type TooltipComponentOption,
-} from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
-
-echarts.use([
-  LineChart,
-  BarChart,
-  GridComponent,
-  TooltipComponent,
-  LegendComponent,
-  CanvasRenderer,
-]);
-
-type ChartOption = echarts.ComposeOption<
-  | LineSeriesOption
-  | BarSeriesOption
-  | GridComponentOption
-  | TooltipComponentOption
-  | LegendComponentOption
->;
+import { useMemo } from 'react';
+import { EChartPanel, type EChartsOption } from '../analytics/EChartPanel';
+import { escapeHtml } from '../../utils/formatters';
 
 export interface GdpChartPoint {
   label: string;
@@ -43,55 +17,8 @@ interface GdpWeightsChartProps {
   accentColor: string;
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 export function GdpWeightsChart({ points, accentColor }: GdpWeightsChartProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const chart = echarts.init(el, undefined, { renderer: 'canvas' });
-    chartRef.current = chart;
-
-    const handleResize = () => {
-      if (!chart.isDisposed()) {
-        chart.resize();
-      }
-    };
-
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(handleResize);
-      observer.observe(el);
-    } else {
-      window.addEventListener('resize', handleResize);
-    }
-
-    return () => {
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener('resize', handleResize);
-      }
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-
+  const option = useMemo<EChartsOption>(() => {
     const xLabels = points.map((p) => `${p.label}\n${p.dateLabel}`);
     const weightSeriesData = points.map((p) => Number(p.weightKg.toFixed(2)));
     const gdpSeriesData = points.map((p) =>
@@ -99,7 +26,14 @@ export function GdpWeightsChart({ points, accentColor }: GdpWeightsChartProps) {
     );
     const hasGdpPoints = gdpSeriesData.some((v) => v !== null);
 
-    const option: ChartOption = {
+    const lineStyle = { color: accentColor, width: 2.5 };
+    const lineItemStyle = {
+      color: accentColor,
+      borderColor: '#FFFFFF',
+      borderWidth: 2,
+    };
+
+    return {
       animation: false,
       textStyle: {
         fontFamily: 'Inter, Roboto, system-ui, sans-serif',
@@ -218,15 +152,8 @@ export function GdpWeightsChart({ points, accentColor }: GdpWeightsChartProps) {
               smooth: false,
               symbol: 'circle',
               symbolSize: 8,
-              lineStyle: {
-                color: accentColor,
-                width: 2.5,
-              },
-              itemStyle: {
-                color: accentColor,
-                borderColor: '#FFFFFF',
-                borderWidth: 2,
-              },
+              lineStyle,
+              itemStyle: lineItemStyle,
               data: weightSeriesData,
             },
           ]
@@ -237,30 +164,21 @@ export function GdpWeightsChart({ points, accentColor }: GdpWeightsChartProps) {
               smooth: false,
               symbol: 'circle',
               symbolSize: 8,
-              lineStyle: {
-                color: accentColor,
-                width: 2.5,
-              },
-              itemStyle: {
-                color: accentColor,
-                borderColor: '#FFFFFF',
-                borderWidth: 2,
-              },
+              lineStyle,
+              itemStyle: lineItemStyle,
               data: weightSeriesData,
             },
           ],
     };
-
-    chart.setOption(option, true);
   }, [points, accentColor]);
 
   return (
     <div className="gdp-chart-wrap">
-      <div
-        ref={containerRef}
+      <EChartPanel
+        option={option}
+        height={null}
         className="gdp-chart-canvas"
-        role="img"
-        aria-label="Gráfica de evolución de peso en kilogramos y ganancia diaria de peso en gramos por día"
+        ariaLabel="Gráfica de evolución de peso en kilogramos y ganancia diaria de peso en gramos por día"
       />
     </div>
   );

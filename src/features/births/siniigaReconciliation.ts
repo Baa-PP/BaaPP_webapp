@@ -1,3 +1,5 @@
+import { asRecord, firstValidInt, unwrapData } from '../../utils/normalize';
+
 export const FIVE_MONTH_WINDOW_DAYS = 150;
 const MS_PER_DAY = 86_400_000;
 
@@ -127,23 +129,6 @@ export function formatMonthLabelEs(monthKey: string): string {
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
-function toOptionalNonNegativeInt(value: unknown): number | null {
-  if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
-    return null;
-  }
-  const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.trunc(n);
-}
-
-function firstValidInt(...values: unknown[]): number | null {
-  for (const v of values) {
-    const parsed = toOptionalNonNegativeInt(v);
-    if (parsed !== null) return parsed;
-  }
-  return null;
-}
-
 interface ParsedMonthlyOverride {
   monthKey: string;
   birthsCount: number | null;
@@ -158,16 +143,8 @@ function extractMonthlySummaryOverrides(
   payload: unknown
 ): Map<string, ParsedMonthlyOverride> {
   const result = new Map<string, ParsedMonthlyOverride>();
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return result;
-  }
-  const root =
-    'data' in (payload as Record<string, unknown>) &&
-    (payload as Record<string, unknown>).data &&
-    typeof (payload as Record<string, unknown>).data === 'object' &&
-    !Array.isArray((payload as Record<string, unknown>).data)
-      ? ((payload as Record<string, unknown>).data as Record<string, unknown>)
-      : (payload as Record<string, unknown>);
+  const root = asRecord(unwrapData(payload));
+  if (!root) return result;
 
   const candidate =
     root.monthlyReconciliation ??

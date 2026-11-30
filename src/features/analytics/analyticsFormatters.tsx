@@ -1,16 +1,3 @@
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-export function formatPct(value: number | null): string {
-  return value !== null && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
-}
-
 export function formatRatio(value: number | null): string {
   return value !== null && Number.isFinite(value) ? value.toFixed(2) : '—';
 }
@@ -32,19 +19,6 @@ export function formatSignedGramsPerDay(value: number | null): string {
   const rounded = Math.round(value);
   if (rounded > 0) return `+${rounded} g/d`;
   return `${rounded} g/d`;
-}
-
-export function formatShortDateEs(isoDate: string | null): string {
-  if (!isoDate) return '—';
-  const parsed = new Date(
-    isoDate + (isoDate.length === 10 ? 'T00:00:00' : '')
-  );
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
 }
 
 export function formatCount(value: number | null): string {

@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, RefObject, useEffect, useLayoutEffect, useRef, 
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { getSessionGeneration } from '../../api/client';
 import { ModalDialog } from '../../components/ModalDialog';
+import { toFiniteNumber } from '../../utils/normalize';
 import {
   associationAuditsQueryKey,
   fetchRanchParentAnimalsPage,
@@ -11,7 +12,7 @@ import {
   uploadBirthEvidenceToS3,
   validateEvidenceFile,
 } from './auditApi';
-import type { BirthRecord } from './BirthsView';
+import type { BirthRecord } from './birthsApi';
 
 export type BirthAuditMode = 'correct' | 'create_late';
 
@@ -42,10 +43,10 @@ function toDateInputValue(raw?: string): string {
 }
 
 function parseNonNegativeInt(raw: string): number | null {
-  if (raw.trim() === '') return null;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 0) return null;
-  return parsed;
+  const parsed = toFiniteNumber(raw);
+  return parsed !== null && Number.isInteger(parsed) && parsed >= 0
+    ? parsed
+    : null;
 }
 
 function computeDateDeltaDays(birthDate: string, todayKey: string): number | null {

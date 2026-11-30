@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
+import { formatSexLabel } from '../../utils/domainLabels';
+import { formatDateEs } from '../../utils/formatters';
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
-  formatShortDateEs,
 } from './analyticsFormatters';
 import {
   resolvePendingWeaningsSummary,
@@ -26,12 +27,6 @@ export interface PendingWeaningsViewProps {
 
 type SectionFilter = 'SEPARATED' | 'OVERDUE' | 'UPCOMING';
 type UpcomingWindowFilter = 'ALL' | 'DUE_SOON' | 'TODAY';
-
-function formatSexLabel(sex: 'FEMALE' | 'MALE' | null): string {
-  if (sex === 'FEMALE') return 'Hembra';
-  if (sex === 'MALE') return 'Macho';
-  return '';
-}
 
 function getDaysDeltaText(item: PendingWeaningRecord): {
   headline: string;
@@ -148,7 +143,7 @@ function PendingWeaningSection({
             <tbody>
               {items.map((item) => {
                 const delta = getDaysDeltaText(item);
-                const sexLabel = formatSexLabel(item.sex);
+                const sexLabel = formatSexLabel(item.sex, '');
                 const isDueTodayOrSoon =
                   !item.overdue &&
                   item.daysToWeaning !== null &&
@@ -163,7 +158,7 @@ function PendingWeaningSection({
                   sexLabel,
                   item.motherFolio ? `Madre: ${item.motherFolio}` : '',
                   item.birthDate
-                    ? `Nac.: ${formatShortDateEs(item.birthDate)}`
+                    ? `Nac.: ${formatDateEs(item.birthDate)}`
                     : '',
                   item.lastWeightKg !== null
                     ? `Últ. peso: ${item.lastWeightKg.toFixed(1)} kg`

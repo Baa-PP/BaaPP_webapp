@@ -1,32 +1,17 @@
 import { apiFetch } from '../../api/client';
-
-const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-function isSafePresignedUploadUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.username || parsed.password) return false;
-    if (parsed.protocol === 'https:') return true;
-    const pageProtocol =
-      typeof window !== 'undefined' ? window.location.protocol : undefined;
-    return (
-      parsed.protocol === 'http:' &&
-      LOCAL_HTTP_HOSTS.has(parsed.hostname) &&
-      pageProtocol !== 'https:'
-    );
-  } catch {
-    return false;
-  }
-}
+import {
+  isSafeMediaUrl,
+  isSafePresignedUploadUrl,
+} from '../../api/config';
+import {
+  asNonEmptyString,
+  asRecord,
+  toOptionalNonNegativeInt,
+  unwrapData,
+} from '../../utils/normalize';
 
 export function sanitizeHttpMediaUrl(rawUrl?: string): string | undefined {
-  if (!rawUrl) return undefined;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return trimmed;
-  }
-  return isSafePresignedUploadUrl(trimmed) ? trimmed : undefined;
+  return isSafeMediaUrl(rawUrl) ? rawUrl.trim() : undefined;
 }
 
 export function associationAuditsQueryKey(
@@ -313,29 +298,11 @@ async function requestEvidenceUpload(
   return presigned.s3Key;
 }
 
-function asNonEmptyString(...values: unknown[]): string | undefined {
-  for (const val of values) {
-    if (typeof val === 'string' && val.trim().length > 0) {
-      return val.trim();
-    }
-  }
-  return undefined;
-}
-
 export function normalizeAuditSummary(
   raw: unknown,
   input: BirthAuditSubmitInput
 ): RecordedBirthAuditSummary {
-  const unwrapped =
-    raw &&
-    typeof raw === 'object' &&
-    'data' in (raw as Record<string, unknown>) &&
-    (raw as Record<string, unknown>).data &&
-    typeof (raw as Record<string, unknown>).data === 'object'
-      ? ((raw as Record<string, unknown>).data as Record<string, unknown>)
-      : raw && typeof raw === 'object'
-        ? (raw as Record<string, unknown>)
-        : {};
+  const unwrapped = asRecord(unwrapData(raw)) ?? asRecord(raw) ?? {};
 
   const auditId =
     asNonEmptyString(unwrapped.id, unwrapped.auditId, unwrapped.audit_id) ??
@@ -420,19 +387,15 @@ function extractPaginatedList(
   totalPages: number;
   pageSize?: number;
 } {
-  const unwrapped =
-    res && typeof res === 'object' && 'data' in (res as Record<string, unknown>)
-      ? (res as Record<string, unknown>).data
-      : res;
-
   if (Array.isArray(res)) {
     return { list: res, totalPages: 1 };
   }
+  const unwrapped = unwrapData(res);
   if (Array.isArray(unwrapped)) {
     return { list: unwrapped, totalPages: 1 };
   }
-  if (unwrapped && typeof unwrapped === 'object') {
-    const obj = unwrapped as Record<string, unknown>;
+  const obj = asRecord(unwrapped);
+  if (obj) {
     let rawList: unknown;
     for (const key of candidateKeys) {
       if (Array.isArray(obj[key])) {
@@ -440,16 +403,12 @@ function extractPaginatedList(
         break;
       }
     }
-    const totalPagesRaw = Number(obj.totalPages ?? obj.total_pages ?? 1);
-    const sizeRaw = Number(obj.size ?? obj.pageSize ?? obj.page_size);
+    const totalPagesRaw = toOptionalNonNegativeInt(obj.totalPages ?? obj.total_pages);
+    const sizeRaw = toOptionalNonNegativeInt(obj.size ?? obj.pageSize ?? obj.page_size);
     return {
       list: Array.isArray(rawList) ? rawList : [],
-      totalPages:
-        Number.isSafeInteger(totalPagesRaw) && totalPagesRaw > 0
-          ? totalPagesRaw
-          : 1,
-      pageSize:
-        Number.isSafeInteger(sizeRaw) && sizeRaw > 0 ? sizeRaw : undefined,
+      totalPages: totalPagesRaw && totalPagesRaw > 0 ? totalPagesRaw : 1,
+      pageSize: sizeRaw && sizeRaw > 0 ? sizeRaw : undefined,
     };
   }
   return { list: [], totalPages: 1 };
@@ -852,16 +811,7 @@ export async function fetchPresignedEvidenceDownload(
     { ranchId, signal }
   );
 
-  const obj =
-    res &&
-    typeof res === 'object' &&
-    'data' in (res as Record<string, unknown>) &&
-    (res as Record<string, unknown>).data &&
-    typeof (res as Record<string, unknown>).data === 'object'
-      ? ((res as Record<string, unknown>).data as Record<string, unknown>)
-      : res && typeof res === 'object'
-        ? (res as Record<string, unknown>)
-        : {};
+  const obj = asRecord(unwrapData(res)) ?? asRecord(res) ?? {};
 
   const rawUrl = asNonEmptyString(
     obj.downloadUrl,

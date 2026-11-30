@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { getDestinationMeta } from '../../utils/domainLabels';
+import { formatDateEs, formatPct } from '../../utils/formatters';
 import type {
-  SuggestedDestination,
   UnproductiveFemaleAlert,
   UnproductiveFemalesSummary,
 } from './analyticsOverview';
@@ -21,54 +22,6 @@ function formatAgeSummary(ageDays: number | null): string {
   if (ageDays < 60) return `${ageDays} días`;
   const months = Math.floor(ageDays / 30);
   return `${months} meses (${ageDays} d)`;
-}
-
-function formatPct(value: number | null): string {
-  return value !== null && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
-}
-
-function formatLastBirthDate(isoDate: string | null): string | null {
-  if (!isoDate) return null;
-  const parsed = new Date(isoDate + (isoDate.length === 10 ? 'T00:00:00' : ''));
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
-}
-
-function getDestinationMeta(suggestion: SuggestedDestination | null): {
-  code: string;
-  label: string;
-  badgeClass: string;
-} {
-  if (suggestion === 'CULL') {
-    return {
-      code: 'CULL',
-      label: 'Desecho a rastro',
-      badgeClass: 'analytics-dest-badge dest-cull',
-    };
-  }
-  if (suggestion === 'SELL') {
-    return {
-      code: 'SELL',
-      label: 'Venta recomendada',
-      badgeClass: 'analytics-dest-badge dest-sell',
-    };
-  }
-  if (suggestion === 'BREEDING') {
-    return {
-      code: 'BREEDING',
-      label: 'Continuar en cría',
-      badgeClass: 'analytics-dest-badge dest-breeding',
-    };
-  }
-  return {
-    code: 'REVISIÓN',
-    label: 'Evaluar vientre',
-    badgeClass: 'analytics-dest-badge dest-review',
-  };
 }
 
 function getMortalityReasonDetail(item: UnproductiveFemaleAlert): {
@@ -421,9 +374,9 @@ export function UnproductiveFemalesPanel({
                       : hasCriticalRowAlert || item.suggestion === 'SELL'
                         ? 'analytics-alert-row analytics-alert-row-warning'
                         : '';
-                  const formattedLastBirth = formatLastBirthDate(
-                    item.lastBirthDate
-                  );
+                  const formattedLastBirth = item.lastBirthDate
+                    ? formatDateEs(item.lastBirthDate)
+                    : null;
 
                   return (
                     <tr key={item.key} className={rowHighlightClass}>

@@ -1,126 +1,26 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, getSessionGeneration } from '../../api/client';
+import { getSessionGeneration } from '../../api/client';
+import { formatDateEs } from '../../utils/formatters';
+import {
+  createRanchWorker,
+  DEFAULT_NEW_PERMISSIONS,
+  extractPermissions,
+  fetchRanchWorkers,
+  patchRanchWorker,
+  PERMISSION_DEFINITIONS,
+  permissionsEqual,
+  type PermissionKey,
+  type RanchWorker,
+  type WorkerPermissions,
+} from './workersApi';
 
-export type PermissionKey =
-  | 'read_inventory'
-  | 'field_capture'
-  | 'edit_profile_weights'
-  | 'export_data';
-
-export type WorkerPermissions = Record<PermissionKey, boolean>;
-
-export interface RanchWorker {
-  id: string;
-  ranchId: string;
-  username: string;
-  active: boolean;
-  permissions: Record<string, unknown>;
-  createdAt?: string;
-}
-
-export const PERMISSION_DEFINITIONS: ReadonlyArray<{
-  key: PermissionKey;
-  label: string;
-  description: string;
-}> = [
-  {
-    key: 'read_inventory',
-    label: 'Lectura de inventario',
-    description: 'Consultar el rebaño, filtros y reseñas individuales.',
-  },
-  {
-    key: 'field_capture',
-    label: 'Captura en campo',
-    description: 'Registrar capturas operativas desde campo en BaaPP-app.',
-  },
-  {
-    key: 'edit_profile_weights',
-    label: 'Edición de ficha y pesajes',
-    description: 'Editar ficha y pesajes (excluye nacimientos bloqueados).',
-  },
-  {
-    key: 'export_data',
-    label: 'Exportación',
-    description: 'Exportar Sábana oficial .xlsx y reportes del rancho.',
-  },
-];
-
-const DEFAULT_NEW_PERMISSIONS: WorkerPermissions = {
-  read_inventory: true,
-  field_capture: false,
-  edit_profile_weights: false,
-  export_data: false,
+export {
+  PERMISSION_DEFINITIONS,
+  type PermissionKey,
+  type RanchWorker,
+  type WorkerPermissions,
 };
-
-function extractPermissions(raw?: Record<string, unknown>): WorkerPermissions {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  return {
-    read_inventory: src.read_inventory === true,
-    field_capture: src.field_capture === true,
-    edit_profile_weights: src.edit_profile_weights === true,
-    export_data: src.export_data === true,
-  };
-}
-
-function permissionsEqual(a: WorkerPermissions, b: WorkerPermissions): boolean {
-  return (
-    a.read_inventory === b.read_inventory &&
-    a.field_capture === b.field_capture &&
-    a.edit_profile_weights === b.edit_profile_weights &&
-    a.export_data === b.export_data
-  );
-}
-
-function normalizeWorker(raw: unknown, fallbackRanchId: string): RanchWorker | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = ((raw as Record<string, unknown>).data ?? raw) as Record<string, unknown>;
-  const id = String(obj.id ?? obj.workerId ?? obj.worker_id ?? '').trim();
-  const username = String(obj.username ?? '').trim();
-  if (!id || !username) return null;
-  const perms =
-    obj.permissions && typeof obj.permissions === 'object' && !Array.isArray(obj.permissions)
-      ? (obj.permissions as Record<string, unknown>)
-      : {};
-  return {
-    id,
-    ranchId: String(obj.ranchId ?? obj.ranch_id ?? fallbackRanchId).trim(),
-    username,
-    active: obj.active !== false,
-    permissions: perms,
-    createdAt:
-      typeof (obj.createdAt ?? obj.created_at) === 'string'
-        ? String(obj.createdAt ?? obj.created_at)
-        : undefined,
-  };
-}
-
-function normalizeWorkerList(raw: unknown, fallbackRanchId: string): RanchWorker[] {
-  const payload = raw as Record<string, unknown> | unknown[];
-  const list = Array.isArray(payload)
-    ? payload
-    : Array.isArray((payload as Record<string, unknown>)?.data)
-      ? ((payload as Record<string, unknown>).data as unknown[])
-      : Array.isArray((payload as Record<string, unknown>)?.workers)
-        ? ((payload as Record<string, unknown>).workers as unknown[])
-        : Array.isArray((payload as Record<string, unknown>)?.content)
-          ? ((payload as Record<string, unknown>).content as unknown[])
-          : [];
-  return list
-    .map((item) => normalizeWorker(item, fallbackRanchId))
-    .filter((w): w is RanchWorker => w !== null);
-}
-
-function formatCreatedAt(value?: string): string {
-  if (!value) return 'Fecha no disponible';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
-}
 
 interface WorkerManagementProps {
   ranchId: string | null;
@@ -162,41 +62,27 @@ export function WorkerManagement({
 
   const workersQuery = useQuery({
     queryKey: ['workers', ranchId] as const,
-    queryFn: async ({ queryKey }) => {
+    queryFn: ({ queryKey }) => {
       const targetRanchId = queryKey[1];
-      if (!targetRanchId) return [];
-      const res = await apiFetch<unknown>(
-        `/ranches/${encodeURIComponent(targetRanchId)}/workers`,
-        { ranchId: targetRanchId }
-      );
-      return normalizeWorkerList(res, targetRanchId);
+      return targetRanchId ? fetchRanchWorkers(targetRanchId) : Promise.resolve([]);
     },
     enabled: Boolean(ranchId),
   });
 
   const createMutation = useMutation({
-    mutationFn: async (payload: {
+    mutationFn: (payload: {
       ranchId: string;
       username: string;
       password: string;
       permissions: WorkerPermissions;
       sessionGen: number;
-    }) => {
-      const res = await apiFetch<unknown>(
-        `/ranches/${encodeURIComponent(payload.ranchId)}/workers`,
-        {
-          method: 'POST',
-          ranchId: payload.ranchId,
-          body: JSON.stringify({
-            username: payload.username,
-            password: payload.password,
-            permissions: payload.permissions,
-            active: true,
-          }),
-        }
-      );
-      return normalizeWorker(res, payload.ranchId);
-    },
+    }) =>
+      createRanchWorker({
+        ranchId: payload.ranchId,
+        username: payload.username,
+        password: payload.password,
+        permissions: payload.permissions,
+      }),
     onSuccess: (created, variables) => {
       if (getSessionGeneration() !== variables.sessionGen) return;
       if (created) {
@@ -223,7 +109,7 @@ export function WorkerManagement({
   });
 
   const patchWorkerMutation = useMutation({
-    mutationFn: async (payload: {
+    mutationFn: (payload: {
       ranchId: string;
       workerId: string;
       username: string;
@@ -231,20 +117,13 @@ export function WorkerManagement({
       active?: boolean;
       permissions?: Record<string, unknown>;
       sessionGen: number;
-    }) => {
-      const body: Record<string, unknown> = {};
-      if (payload.active !== undefined) body.active = payload.active;
-      if (payload.permissions !== undefined) body.permissions = payload.permissions;
-      const res = await apiFetch<unknown>(
-        `/ranches/${encodeURIComponent(payload.ranchId)}/workers/${encodeURIComponent(payload.workerId)}`,
-        {
-          method: 'PATCH',
-          ranchId: payload.ranchId,
-          body: JSON.stringify(body),
-        }
-      );
-      return normalizeWorker(res, payload.ranchId);
-    },
+    }) =>
+      patchRanchWorker({
+        ranchId: payload.ranchId,
+        workerId: payload.workerId,
+        active: payload.active,
+        permissions: payload.permissions,
+      }),
     onMutate: (variables) => {
       setActionError('');
       if (variables.kind === 'permissions') {
@@ -613,7 +492,7 @@ export function WorkerManagement({
                           {worker.active ? 'Activa' : 'Desactivada'}
                         </span>
                         <span className="worker-date">
-                          Alta: {formatCreatedAt(worker.createdAt)}
+                          Alta: {formatDateEs(worker.createdAt, 'Fecha no disponible')}
                         </span>
                       </div>
                     </div>
