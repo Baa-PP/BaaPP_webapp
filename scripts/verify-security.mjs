@@ -160,6 +160,8 @@ assert.equal(
 );
 assert.equal(isSafeMediaUrl("/media/test.jpg"), true);
 assert.equal(isSafeMediaUrl("//evil.example.com/a.jpg"), false);
+assert.equal(isSafeMediaUrl("/\\media.example/image.jpg"), false);
+assert.equal(isSafeMediaUrl("/\t/media.example/image.jpg"), false);
 assert.equal(isSafeMediaUrl("javascript:alert(1)"), false);
 const prevWindowInConfigCheck = globalThis.window;
 globalThis.window = { location: { protocol: "http:", hash: "#/inventario" } };

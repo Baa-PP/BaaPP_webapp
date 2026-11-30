@@ -112,12 +112,24 @@ export function isSafePresignedUploadUrl(rawUrl: string): boolean {
   }
 }
 
+const MEDIA_CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
+const MEDIA_ORIGIN_SENTINEL = "https://baapp.invalid";
+
 export function isSafeMediaUrl(rawUrl?: string | null): rawUrl is string {
   if (!rawUrl) return false;
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
+  if (trimmed.includes("\\") || MEDIA_CONTROL_CHAR_REGEX.test(rawUrl)) {
+    return false;
+  }
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return true;
+    try {
+      return (
+        new URL(trimmed, MEDIA_ORIGIN_SENTINEL).origin === MEDIA_ORIGIN_SENTINEL
+      );
+    } catch {
+      return false;
+    }
   }
   return isSafePresignedUploadUrl(trimmed);
 }

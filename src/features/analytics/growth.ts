@@ -128,15 +128,16 @@ export function extractStageWeights(
       );
       if (weightKg === null || weightKg <= 0) continue;
 
-      const count =
-        firstValidInt(
-          obj.sampleCount,
-          obj.sample_count,
-          obj.count,
-          obj.animales,
-          obj.total,
-          obj.cantidad
-        ) ?? 1;
+      // Preserve pre-refactor count semantics: a negative primary sampleCount falls back to 1 instead of skipping to later aliases like count: 0.
+      const rawCount = toFiniteNumber(
+        obj.sampleCount,
+        obj.sample_count,
+        obj.count,
+        obj.animales,
+        obj.total,
+        obj.cantidad
+      );
+      const count = rawCount === null || rawCount < 0 ? 1 : Math.trunc(rawCount);
       if (count <= 0) continue;
 
       const bucket = stageBuckets.get(stageKey) ?? {

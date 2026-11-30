@@ -198,6 +198,8 @@ export function buildMortalityWeaningSummary(
     explicitOverallMortality !== null
       ? roundTo(explicitOverallMortality, 1)
       : mortalityAgg.value;
+  const mortalityRatio =
+    explicitOverallMortality !== null ? null : mortalityAgg.ratio;
 
   const birthMortalityAgg = aggregateMatchedRatio(
     seasons,
@@ -290,14 +292,14 @@ export function buildMortalityWeaningSummary(
   } else if (overallMortalityPct !== null) {
     overallWeaningSurvivalPct = roundTo(Math.max(0, 100 - overallMortalityPct), 1);
     weaningSurvivalIsDerived = true;
-    if (mortalityAgg.ratio) {
+    if (mortalityRatio) {
       weaningSurvivalRatio = {
         numerator: Math.max(
           0,
-          mortalityAgg.ratio.denominator - mortalityAgg.ratio.numerator
+          mortalityRatio.denominator - mortalityRatio.numerator
         ),
-        denominator: mortalityAgg.ratio.denominator,
-        denominatorLabel: mortalityAgg.ratio.denominatorLabel,
+        denominator: mortalityRatio.denominator,
+        denominatorLabel: mortalityRatio.denominatorLabel,
       };
     }
   } else {
@@ -331,7 +333,7 @@ export function buildMortalityWeaningSummary(
     achievedBirthsRatio,
     achievedBirthsSource,
     overallMortalityPct,
-    mortalityRatio: mortalityAgg.ratio,
+    mortalityRatio,
     overallBirthMortalityPct,
     overallPreWeaningMortalityPct,
     mortalityAlert,

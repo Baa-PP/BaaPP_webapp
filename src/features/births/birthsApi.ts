@@ -1,5 +1,4 @@
 import { apiFetch } from '../../api/client';
-import { parseDateMs } from '../../utils/formatters';
 import {
   asNonEmptyString,
   asRecord,
@@ -134,18 +133,52 @@ export async function fetchAllBirthsPages(
   };
 }
 
-export function compareBirthDatesDesc(a: BirthRecord, b: BirthRecord): number {
-  const isoA = /^(\d{4}-\d{2}-\d{2})/.exec(a.birthDate)?.[1] ?? '';
-  const isoB = /^(\d{4}-\d{2}-\d{2})/.exec(b.birthDate)?.[1] ?? '';
-  if (isoA && isoB && isoA !== isoB) {
-    return isoB.localeCompare(isoA);
+function parseBirthSortMs(birthDate?: string | null): number {
+  if (!birthDate) return NaN;
+  const trimmed = birthDate.trim();
+  if (!trimmed) return NaN;
+
+  // Date-only YYYY-MM-DD uses UTC midnight so mixed-format birth sorting is timezone-independent.
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const utcMs = Date.UTC(year, month - 1, day);
+    const check = new Date(utcMs);
+    if (
+      check.getUTCFullYear() === year &&
+      check.getUTCMonth() === month - 1 &&
+      check.getUTCDate() === day
+    ) {
+      return utcMs;
+    }
+    return NaN;
   }
-  const timeA = parseDateMs(a.birthDate);
-  const timeB = parseDateMs(b.birthDate);
-  if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+
+  const naiveIsoMatch =
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(trimmed);
+  if (naiveIsoMatch) {
+    return Date.parse(`${naiveIsoMatch[1]}T${naiveIsoMatch[2]}Z`);
+  }
+
+  return Date.parse(trimmed);
+}
+
+export function compareBirthDatesDesc(a: BirthRecord, b: BirthRecord): number {
+  const timeA = parseBirthSortMs(a.birthDate);
+  const timeB = parseBirthSortMs(b.birthDate);
+  const hasTimeA = Number.isFinite(timeA);
+  const hasTimeB = Number.isFinite(timeB);
+  if (hasTimeA !== hasTimeB) {
+    return hasTimeA ? -1 : 1;
+  }
+  if (hasTimeA && hasTimeB && timeA !== timeB) {
     return timeB - timeA;
   }
-  return b.id.localeCompare(a.id);
+  const idCmp = b.id.localeCompare(a.id);
+  if (idCmp !== 0) return idCmp;
+  return b.id === a.id ? 0 : b.id > a.id ? 1 : -1;
 }
 
 export function applyBirthLockState(

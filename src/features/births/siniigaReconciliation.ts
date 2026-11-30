@@ -143,7 +143,7 @@ function extractMonthlySummaryOverrides(
   payload: unknown
 ): Map<string, ParsedMonthlyOverride> {
   const result = new Map<string, ParsedMonthlyOverride>();
-  const root = asRecord(unwrapData(payload));
+  const root = asRecord(unwrapData(payload)) ?? asRecord(payload);
   if (!root) return result;
 
   const candidate =

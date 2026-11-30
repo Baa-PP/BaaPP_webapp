@@ -17,6 +17,13 @@ function toWeaningSex(value: unknown): 'FEMALE' | 'MALE' | null {
   return sex === 'UNKNOWN' ? null : sex;
 }
 
+function toPositiveTargetDays(...values: unknown[]): number | null {
+  const n = toFiniteNumber(...values);
+  if (n === null) return null;
+  const truncated = Math.trunc(n);
+  return truncated > 0 ? truncated : null;
+}
+
 function partitionPendingWeanings(
   items: PendingWeaningRecord[],
   ranchWeaningTargetDays: number,
@@ -121,8 +128,8 @@ export function buildPendingWeaningsSummary(
       ? Math.trunc(configuredRanchTargetDays)
       : null;
 
-  const rawExplicitRootTarget = rootObj
-    ? firstValidInt(
+  const explicitRootTarget = rootObj
+    ? toPositiveTargetDays(
         rootObj.weaningTargetDays,
         rootObj.weaning_target_days,
         rootObj.diasMetaDestete,
@@ -130,10 +137,6 @@ export function buildPendingWeaningsSummary(
         rootObj.targetWeaningDays
       )
     : null;
-  const explicitRootTarget =
-    rawExplicitRootTarget !== null && rawExplicitRootTarget > 0
-      ? rawExplicitRootTarget
-      : null;
 
   const defaultTargetDays =
     explicitRootTarget ?? validConfiguredTarget ?? DEFAULT_WEANING_TARGET_DAYS;
@@ -175,7 +178,7 @@ export function buildPendingWeaningsSummary(
         obj.edadDias,
         obj.edad_dias
       );
-      const explicitItemTarget = firstValidInt(
+      const explicitItemTarget = toPositiveTargetDays(
         obj.weaningTargetDays,
         obj.weaning_target_days,
         obj.diasMetaDestete,
@@ -214,8 +217,7 @@ export function buildPendingWeaningsSummary(
         rawFolio ??
         (animalId ? `ID ${animalId.slice(0, 8)}` : `Cordero #${idx + 1}`);
 
-      const hasExplicitTargetDays =
-        explicitItemTarget !== null && explicitItemTarget > 0;
+      const hasExplicitTargetDays = explicitItemTarget !== null;
       const weaningTargetDays = hasExplicitTargetDays
         ? explicitItemTarget
         : defaultTargetDays;

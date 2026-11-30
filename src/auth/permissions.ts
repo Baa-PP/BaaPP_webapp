@@ -122,7 +122,10 @@ export function getAllowedRouteRedirect(
   if (url === 'auditoria-nacimientos' && !isAuditRole(s.role)) {
     return defaultRoute(s);
   }
-  if (url in ANALYTICS_ROUTE_TITLES && !canAnalytics(s)) {
+  if (
+    Object.prototype.hasOwnProperty.call(ANALYTICS_ROUTE_TITLES, url) &&
+    !canAnalytics(s)
+  ) {
     return defaultRoute(s);
   }
   if (url === 'partos' && !canViewBirths(s)) {
@@ -165,7 +168,10 @@ export function getPageTitle(s: Session | null, url: string): string {
   if (url === 'cuentas-rama' && canManageWorkers(s)) {
     return 'Cuentas rama del rancho';
   }
-  if (url in ANALYTICS_ROUTE_TITLES && canAnalytics(s)) {
+  if (
+    Object.prototype.hasOwnProperty.call(ANALYTICS_ROUTE_TITLES, url) &&
+    canAnalytics(s)
+  ) {
     return ANALYTICS_ROUTE_TITLES[url];
   }
   const multi = isAuditRole(s.role);
