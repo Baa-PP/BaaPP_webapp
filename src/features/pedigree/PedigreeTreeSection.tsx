@@ -13,6 +13,7 @@ import { formatDate, type AnimalDetail } from '../inventory/AnimalCertificate';
 import { PedigreeNode } from './PedigreeNode';
 import {
   buildPedigreeFlowGraph,
+  computePedigreeMinZoom,
   fetchAnimalPedigree,
   generationLabel,
   normalizePedigreeResponse,
@@ -21,6 +22,8 @@ import {
   type PedigreeGenerations,
   type PedigreeStatus,
 } from './pedigreeApi';
+
+const FIT_VIEW_PADDING = 0.14;
 
 const NODE_TYPES: NodeTypes = {
   pedigreeNode: PedigreeNode,
@@ -139,6 +142,14 @@ export function PedigreeTreeSection({
   }, [requestedGenerations]);
 
   const flowKey = `${activeRanchId ?? 'none'}-${animal.id}-${requestedGenerations}-${graph?.nodes.length ?? 0}`;
+  const minZoom = useMemo(
+    () =>
+      computePedigreeMinZoom(
+        Math.max(graph?.maxDepth ?? requestedGenerations, requestedGenerations),
+        FIT_VIEW_PADDING
+      ),
+    [graph?.maxDepth, requestedGenerations]
+  );
 
   return (
     <section
@@ -290,8 +301,8 @@ export function PedigreeTreeSection({
               edges={graph.edges}
               nodeTypes={NODE_TYPES}
               fitView
-              fitViewOptions={{ padding: 0.14, minZoom: 0.25, maxZoom: 1.05 }}
-              minZoom={0.2}
+              fitViewOptions={{ padding: FIT_VIEW_PADDING, minZoom, maxZoom: 1.05 }}
+              minZoom={minZoom}
               maxZoom={1.6}
               nodesDraggable={false}
               nodesConnectable={false}

@@ -196,7 +196,7 @@ export function PedigreeNode({ data }: NodeProps<PedigreeFlowNode>) {
         </div>
       </div>
 
-      {!isExternal && !isMissing && data.generation < 4 && (
+      {!isExternal && data.generation < 4 && (
         <Handle
           type="source"
           position={Position.Right}

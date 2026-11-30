@@ -192,6 +192,13 @@ function parseDateMs(value?: string | null): number {
   return parsed.getTime();
 }
 
+/**
+ * Normaliza la respuesta de GET /api/v1/animals/{id}/pedigree?generations=3|4 (BE-006).
+ * Contrato principal BE-006 (`PedigreeController.kt`):
+ *   `{ subject, generations, ancestors, offspring }` en camelCase.
+ * También acepta filas en snake_case compatibles con la vista SQL `v_genealogia`
+ * (`V4__vistas.sql`, donde `ancestro_id` identifica al ancestro y `animal_id` al ejemplar).
+ */
 export function normalizePedigreeResponse(
   raw: unknown,
   fallbackSubject?: Partial<PedigreeSubject>
@@ -277,7 +284,9 @@ export function normalizePedigreeResponse(
     ? root.ancestors
     : Array.isArray(root.ancestros)
       ? root.ancestros
-      : [];
+      : Array.isArray(root.v_genealogia)
+        ? root.v_genealogia
+        : [];
 
   const ancestorByPath = new Map<string, PedigreeAncestor>();
 
@@ -288,8 +297,10 @@ export function normalizePedigreeResponse(
     if (!path) continue;
 
     const generation = asPositiveInt(row.generation ?? row.generacion) ?? path.length;
+    // En la vista SQL `v_genealogia`, `animal_id` es el sujeto y `ancestro_id` es el ancestro;
+    // dar prioridad a `ancestro_id` antes de caer en `animalId` / `animal_id` (BE-006).
     const animalId = asNonEmptyString(
-      row.animalId ?? row.animal_id ?? row.ancestro_id ?? row.id
+      row.ancestro_id ?? row.animalId ?? row.animal_id ?? row.id
     );
     const explicitRegistered = asBooleanOrNull(row.registered ?? row.registrado);
     const registered = explicitRegistered !== null ? explicitRegistered : Boolean(animalId);
@@ -323,7 +334,7 @@ export function normalizePedigreeResponse(
         row.birthDate ?? row.birth_date ?? row.fecha_nacimiento
       ),
       status:
-        row.status !== undefined || row.estado !== undefined
+        row.status != null || row.estado != null
           ? normalizeStatus(row.status ?? row.estado)
           : null,
     };
@@ -427,8 +438,33 @@ export function normalizePedigreeResponse(
   };
 }
 
-const COLUMN_SPACING_X = 320;
-const LEAF_STEP_Y = 210;
+export const PEDIGREE_NODE_WIDTH = 256;
+export const PEDIGREE_NODE_MAX_HEIGHT = 224;
+export const PEDIGREE_NODE_VERTICAL_GAP = 24;
+export const COLUMN_SPACING_X = 320;
+export const LEAF_STEP_Y = PEDIGREE_NODE_MAX_HEIGHT + PEDIGREE_NODE_VERTICAL_GAP;
+
+const MOBILE_CANVAS_HEIGHT_3_GEN = 400;
+const MOBILE_CANVAS_HEIGHT_4_GEN = 460;
+const MOBILE_MIN_CANVAS_WIDTH = 320;
+
+/**
+ * Calcula un `minZoom` que permite encuadrar el árbol completo (incluyendo altura
+ * de tarjeta y padding de `fitView`) tanto en escritorio (580px) como en móvil (460px).
+ */
+export function computePedigreeMinZoom(maxDepth: number, padding = 0.14): number {
+  const depth = Math.max(1, Math.trunc(maxDepth));
+  const leafCount = Math.pow(2, depth);
+  const graphHeight = (leafCount - 1) * LEAF_STEP_Y + PEDIGREE_NODE_MAX_HEIGHT;
+  const graphWidth = depth * COLUMN_SPACING_X + PEDIGREE_NODE_WIDTH;
+  const padFactor = 1 + Math.max(0, padding) * 2;
+  const minCanvasHeight = depth >= 4 ? MOBILE_CANVAS_HEIGHT_4_GEN : MOBILE_CANVAS_HEIGHT_3_GEN;
+  const fitByHeight = minCanvasHeight / (graphHeight * padFactor);
+  const fitByWidth = MOBILE_MIN_CANVAS_WIDTH / (graphWidth * padFactor);
+  const exact = Math.min(fitByHeight, fitByWidth);
+  const floored = Math.floor(exact * 100) / 100 - 0.01;
+  return Math.min(0.2, Math.max(0.05, Number(floored.toFixed(2))));
+}
 
 function computeSlotY(path: string, maxDepth: number): number {
   const depth = path.length;
