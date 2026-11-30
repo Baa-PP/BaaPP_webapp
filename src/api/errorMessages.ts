@@ -124,17 +124,20 @@ const ENGLISH_DOMAIN_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string 
       "El archivo de Excel no contiene ejemplares para importar. Agrega registros debajo de los encabezados y vuelve a intentarlo.",
   },
   {
-    pattern: /(?:duplicate|already exists).*(?:folio|ear\s*tag|arete)/i,
+    pattern:
+      /(?:duplicate|already exists).*(?:folio|ear\s*tag|arete)|(?:folio|ear\s*tag|arete).*(?:duplicate|already exists)/i,
     message:
       "Ya existe otro ejemplar con ese folio interno (arete) en el rancho activo.",
   },
   {
-    pattern: /(?:duplicate|already exists).*(?:siniiga|chip)/i,
+    pattern:
+      /(?:duplicate|already exists).*(?:siniiga|chip)|(?:siniiga|chip).*(?:duplicate|already exists)/i,
     message:
       "Ese chip SINIIGA ya está asignado a otro ejemplar. Revisa el número del arete electrónico.",
   },
   {
-    pattern: /(?:duplicate|already exists).*(?:username|user)/i,
+    pattern:
+      /(?:duplicate|already exists).*(?:username|user)|(?:username|user).*(?:duplicate|already exists)/i,
     message:
       "Ese nombre de usuario ya existe. Elige otro identificador para la cuenta rama.",
   },
@@ -152,7 +155,7 @@ const ENGLISH_ERROR_CUE_PATTERN =
   /\b(?:invalid|missing|required|cannot|must|should|already|exists|not\s+found|failed|unable|could\s+not|unexpected|unauthorized|forbidden|expired|locked|duplicate|too\s+large|unsupported|between|before|after|does\s+not|is\s+not|are\s+not|the|with|from|into|row|rows|sheet|column|columns|field|fields|weight|birth|date|value|empty|negative)\b/i;
 
 const SPANISH_ESTABLISHED_PATTERN =
-  /[áéíóúüñ¿¡]|\b(?:el|la|los|las|un|una|del|al|por|para|con|sin|no\s+se|no\s+puede|no\s+pueden|debe|deben|contiene|falta|faltan|revisa|verifica|fila|arete|ejemplar|borrega|destete|parto|rancho|peso|fecha|inv[aá]lid[oa]s?|duplicad[oa]s?|obligatori[oa]s?)\b/i;
+  /[áéíóúüñ¿¡]|\b(?:el|la|los|las|un|una|unos|unas|del|al|por|para|con|sin|desde|hasta|hacia|sobre|no\s+se|no\s+puede|no\s+pueden|debe|deben|contiene|falta|faltan|revisa|verifica|espera|vuelve|intentarlo|solicitudes|demasiad[oa]s?|fila|arete|ejemplar|borrega|destete|parto|rancho|peso|fecha|inv[aá]lid[oa]s?|duplicad[oa]s?|obligatori[oa]s?)\b/i;
 
 function isGenericTechnicalMessage(trimmed: string): boolean {
   if (!trimmed) return true;
