@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,21 +10,6 @@ const rootDir = path.resolve(__dirname, "..");
 const srcDir = path.join(rootDir, "src");
 const repoRequire = createRequire(path.join(rootDir, "package.json"));
 const strictMode = process.argv.includes("--strict");
-
-function walkFiles(dir) {
-  if (!existsSync(dir)) return [];
-  const out = [];
-  for (const entry of readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) {
-      out.push(...walkFiles(full));
-    } else if (st.isFile()) {
-      out.push(full);
-    }
-  }
-  return out;
-}
 
 const nodeTestStubPlugin = {
   name: "node-test-stub",
@@ -370,7 +355,7 @@ recordResult(
   "7.2.3",
   "Auditoría anti-fraude (WEB-015..018)",
   "PASS",
-  "Bloqueo >30 días, evidencia fotográfica obligatoria, bitácora inmutable (diff anterior/nuevo) y conciliación SINIIGA a 5 meses verificados."
+  "Helpers verificados: umbral >30 días (computeDaysElapsed), rechazo de archivos inválidos (validateEvidenceFile), conciliación SINIIGA a 5 meses y diff normalizado de historial; verificación de controles en UI/servidor (edición bloqueada, auditoría sin evidencia e inmutabilidad persistida) pendiente de ensayo vivo."
 );
 
 // ---------------------------------------------------------------------------
@@ -389,26 +374,103 @@ assert.equal(sabanaMod.sabanaColumns[11].header, "L · Circ. Escrotal (cm)");
 assert.equal(sabanaMod.sabanaColumns[22].header, "W · Sexo");
 assert.equal(sabanaMod.sabanaColumns[23].header, "X · Fecha Corte");
 
-const sabanaFiles = walkFiles(path.join(srcDir, "features", "sabana"));
-const hasXlsxExport = sabanaFiles.some((filePath) => {
-  const txt = readFileSync(filePath, "utf8");
-  return txt.includes("/reports/sabana") || txt.includes("exportSabana");
-});
-
-if (hasXlsxExport) {
-  recordResult(
-    "7.2.4",
-    "Exportación .xlsx compatible (WEB-012/013)",
-    "PASS",
-    "24 columnas A-X y módulo de exportación streaming /reports/sabana presentes en el branch actual."
-  );
-} else {
+const sabanaApiPath = path.join(srcDir, "features", "sabana", "sabanaApi.ts");
+if (!existsSync(sabanaApiPath)) {
   recordResult(
     "7.2.4",
     "Exportación .xlsx compatible (WEB-012/013)",
     "PENDING_PR_MERGE",
     "24 columnas A-X verificadas en SabanaColumns.ts; falta integrar PR #67 (WEB-012) y PR #68 (WEB-013 exportación .xlsx) en main."
   );
+} else {
+  const sabanaApiMod = await importTsModule("src/features/sabana/sabanaApi.ts", {
+    external: ["zustand"],
+  });
+
+  if (typeof sabanaApiMod.downloadSabanaXlsx !== "function") {
+    recordResult(
+      "7.2.4",
+      "Exportación .xlsx compatible (WEB-012/013)",
+      "PENDING_PR_MERGE",
+      "24 columnas A-X y sabanaApi.ts presentes; falta integrar el entrypoint downloadSabanaXlsx de PR #68 (WEB-013 exportación .xlsx)."
+    );
+  } else {
+    const observedExportRequests = [];
+    const observedPhases = [];
+    let capturedDownload = null;
+    const fakeXlsxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+    const prevFetch = globalThis.fetch;
+
+    try {
+      globalThis.sessionStorage.setItem("jwt_token", "demo-session-token");
+      globalThis.fetch = async (url, init = {}) => {
+        const headers = new Headers(init.headers);
+        observedExportRequests.push({
+          url: String(url),
+          method: init.method ?? "GET",
+          auth: headers.get("Authorization"),
+          ranchId: headers.get("X-Active-Ranch-Id"),
+          accept: headers.get("Accept"),
+        });
+        return new Response(fakeXlsxBytes, {
+          status: 200,
+          headers: {
+            "Content-Type":
+              sabanaApiMod.SABANA_XLSX_MIME ??
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Length": String(fakeXlsxBytes.byteLength),
+            "Content-Disposition": 'attachment; filename="sabana-los-sauces-2026-11-20.xlsx"',
+          },
+        });
+      };
+
+      const exportResult = await sabanaApiMod.downloadSabanaXlsx({
+        filters: sabanaApiMod.EMPTY_SABANA_FILTERS ?? {
+          q: "",
+          sexo: "",
+          raza: "",
+          estado: "",
+        },
+        ranchId: "ranch-los-sauces",
+        ranchName: "Los Sauces",
+        onProgress: (progress) => {
+          observedPhases.push(progress.phase);
+        },
+        triggerDownload: (blob, filename) => {
+          capturedDownload = { blob, filename };
+        },
+      });
+
+      assert.equal(observedExportRequests.length, 1);
+      assert.ok(
+        observedExportRequests[0].url.includes("/reports/sabana") &&
+          observedExportRequests[0].url.includes("format=xlsx"),
+        "downloadSabanaXlsx debe consultar /reports/sabana?format=xlsx"
+      );
+      assert.equal(observedExportRequests[0].ranchId, "ranch-los-sauces");
+      assert.equal(observedExportRequests[0].auth, "Bearer demo-session-token");
+      assert.equal(exportResult.filename, "sabana-los-sauces-2026-11-20.xlsx");
+      assert.equal(exportResult.bytes, fakeXlsxBytes.byteLength);
+      assert.ok(capturedDownload !== null, "Debe invocar triggerDownload con el Blob .xlsx");
+      assert.equal(capturedDownload.filename, exportResult.filename);
+      assert.equal(capturedDownload.blob.size, fakeXlsxBytes.byteLength);
+      assert.ok(
+        observedPhases.includes("requesting") &&
+          observedPhases.includes("downloading") &&
+          observedPhases.includes("saving"),
+        "Debe reportar las fases de descarga requesting -> downloading -> saving"
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+
+    recordResult(
+      "7.2.4",
+      "Exportación .xlsx compatible (WEB-012/013)",
+      "PASS",
+      "24 columnas A-X y contrato de exportación streaming downloadSabanaXlsx (/reports/sabana?format=xlsx) verificados con respuesta simulada."
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
