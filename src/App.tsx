@@ -342,7 +342,7 @@ function PortalApp() {
 
     if (url === 'sabana' && canViewSabana) {
       return (
-        <LazyPanel message="Cargando sábana oficial virtualizada…">
+        <LazyPanel message="Cargando tabla general…">
           <SabanaView {...sharedRanchProps} canExport={canExportSabanaReport} />
         </LazyPanel>
       );

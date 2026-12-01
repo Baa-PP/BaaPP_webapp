@@ -41,7 +41,7 @@ export const PERMISSION_DEFINITIONS: ReadonlyArray<{
   {
     key: 'export_data',
     label: 'Exportación',
-    description: 'Exportar Sábana oficial .xlsx y reportes del rancho.',
+    description: 'Exportar tabla general (.xlsx) y reportes del rancho.',
   },
 ];
 

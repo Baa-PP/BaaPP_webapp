@@ -13,7 +13,6 @@ import {
 } from '../auth/permissions';
 import type { Session } from '../auth/session';
 import type { Ranch } from '../store/useRanchContextStore';
-import { formatDateTimeEs } from '../utils/formatters';
 
 function focusMainContent(): void {
   const main = document.getElementById('main-content');
@@ -39,8 +38,16 @@ export function SkipToContentLink() {
   );
 }
 
-function hasValidSync(value?: string): boolean {
-  return Boolean(value && !Number.isNaN(new Date(value).getTime()));
+function getUserInitials(username: string): string {
+  const parts = username
+    .trim()
+    .split(/[._\s-]+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  const clean = parts[0] ?? '';
+  return (clean.slice(0, 2) || 'U').toUpperCase();
 }
 
 interface NavItem {
@@ -90,7 +97,6 @@ export function PortalShell({
   const showEditRanch = canEditRanch(session);
   const showWorkers = canManageWorkers(session);
   const detail = url.startsWith('inventario/');
-  const ranchSynced = hasValidSync(selectedRanch?.last_sync_at);
 
   const navItems: NavItem[] = [
     {
@@ -101,7 +107,7 @@ export function PortalShell({
     },
     {
       href: '#/sabana',
-      label: 'Sábana Oficial (A–X)',
+      label: 'Tabla general',
       active: url === 'sabana',
       visible: showSabana,
     },
@@ -192,11 +198,26 @@ export function PortalShell({
             <span className="topbar-title">{pageTitle}</span>
           </div>
 
-          <div className="ranch-bar" aria-label="Contexto del rancho activo">
-            {multiRanch && (
-              <div className="ranch-control">
-                <label className="ranch">
-                  <span>Rancho activo</span>
+          <div className="topbar-right">
+            <div className="ranch-bar" aria-label="Contexto del rancho activo">
+              {multiRanch ? (
+                <div className="ranch-control">
+                  <svg
+                    className="ranch-icon"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 21h18" />
+                    <path d="M5 21V7l7-4 7 4v14" />
+                    <path d="M9 21v-6h6v6" />
+                  </svg>
                   <select
                     aria-label="Rancho activo"
                     value={activeRanchId ?? ''}
@@ -215,66 +236,7 @@ export function PortalShell({
                       ))
                     )}
                   </select>
-                </label>
-                {ranchesError && availableRanches.length === 0 && (
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={onRetryRanches}
-                  >
-                    Reintentar
-                  </button>
-                )}
-              </div>
-            )}
-
-            {selectedRanch ? (
-              <div
-                className="ranch-summary"
-                aria-label="Datos del rancho seleccionado"
-              >
-                <strong className="ranch-summary-name">
-                  {selectedRanch.name}
-                </strong>
-                <span className="meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span className="ranch-summary-item">
-                  Propietario: <b>{selectedRanch.owner_name || 'Sin dato'}</b>
-                </span>
-                <span className="meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span
-                  className={
-                    'ranch-sync ' + (ranchSynced ? 'synced' : 'pending')
-                  }
-                >
-                  <span className="sync-dot" aria-hidden="true" />
-                  Última sync móvil:{' '}
-                  <b>
-                    {formatDateTimeEs(
-                      selectedRanch.last_sync_at,
-                      'Sin sincronización'
-                    )}
-                  </b>
-                </span>
-              </div>
-            ) : ranchesLoading ? (
-              <span className="ranch-loading">Cargando datos del rancho…</span>
-            ) : (
-              <div
-                className="ranch-summary"
-                aria-label="Datos del rancho seleccionado"
-              >
-                <span className="ranch-summary-item">
-                  Datos del rancho no disponibles
-                </span>
-                {!multiRanch && ranchesError && (
-                  <>
-                    <span className="meta-sep" aria-hidden="true">
-                      ·
-                    </span>
+                  {ranchesError && availableRanches.length === 0 && (
                     <button
                       type="button"
                       className="link-button"
@@ -282,24 +244,53 @@ export function PortalShell({
                     >
                       Reintentar
                     </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+                  )}
+                </div>
+              ) : selectedRanch ? (
+                <span className="ranch-pill" title={selectedRanch.name}>
+                  {selectedRanch.name}
+                </span>
+              ) : ranchesLoading ? (
+                <span className="ranch-loading">Cargando rancho…</span>
+              ) : ranchesError ? (
+                <>
+                  <span className="ranch-loading">Rancho no disponible</span>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={onRetryRanches}
+                  >
+                    Reintentar
+                  </button>
+                </>
+              ) : null}
+            </div>
 
-          <div className="account">
-            <span className="account-user">{session.username}</span>
-            <span className="role-badge" title={session.role || undefined}>
-              {translateRoleLabel(session.role)}
-            </span>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={onLogout}
-            >
-              Cerrar sesión
-            </button>
+            <span className="topbar-divider" aria-hidden="true" />
+
+            <div className="account">
+              <div className="account-identity">
+                <span className="account-avatar" aria-hidden="true">
+                  {getUserInitials(session.username)}
+                </span>
+                <div className="account-meta">
+                  <span className="account-user">{session.username}</span>
+                  <span
+                    className="account-role"
+                    title={session.role || undefined}
+                  >
+                    {translateRoleLabel(session.role)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="topbar-logout-btn"
+                onClick={onLogout}
+              >
+                Cerrar sesión
+              </button>
+            </div>
           </div>
         </header>
 
