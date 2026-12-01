@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getSessionGeneration } from '../../api/client';
 import { ModalDialog } from '../../components/ModalDialog';
+import { formatDateTimeEs } from '../../utils/formatters';
 import {
   associationAuditsQueryKey,
   AuditHistoryEntry,
@@ -13,24 +14,6 @@ export interface BirthAuditHistoryProps {
   username: string;
   activeRanchId: string;
   ranchName?: string;
-}
-
-function formatAuditDateTime(value?: string): string {
-  if (!value) return 'Fecha no disponible';
-  const trimmed = value.trim();
-  if (!trimmed) return 'Fecha no disponible';
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
-    ? `${trimmed}T00:00:00`
-    : trimmed;
-  const parsed = new Date(normalized);
-  if (Number.isNaN(parsed.getTime())) return trimmed;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed);
 }
 
 function compareAuditsDesc(a: AuditHistoryEntry, b: AuditHistoryEntry): number {
@@ -339,7 +322,7 @@ export function BirthAuditHistory({
                     </span>
                   </div>
                   <time className="audit-history-time" dateTime={entry.createdAt || undefined}>
-                    {formatAuditDateTime(entry.createdAt)}
+                    {formatDateTimeEs(entry.createdAt, 'Fecha no disponible')}
                   </time>
                 </header>
 
@@ -460,7 +443,7 @@ export function BirthAuditHistory({
             <>
               Auditoría <b>{selectedEntry.id}</b> · Aprobado por{' '}
               <b>{selectedEntry.approverLabel}</b> ·{' '}
-              {formatAuditDateTime(selectedEntry.createdAt)}
+              {formatDateTimeEs(selectedEntry.createdAt, 'Fecha no disponible')}
             </>
           ) : undefined
         }

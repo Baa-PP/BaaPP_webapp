@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
 import { EChartPanel, type EChartsOption } from './EChartPanel';
+import { escapeHtml, formatPct } from '../../utils/formatters';
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
-  escapeHtml,
   formatCount,
-  formatPct,
   formatWeightKg,
   getDataIndex,
 } from './analyticsFormatters';

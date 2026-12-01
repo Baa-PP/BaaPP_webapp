@@ -94,3 +94,42 @@ const validation = validateApiBaseUrl(rawEnvUrl, pageProtocol);
 export const API_BASE_URL = validation.apiBaseUrl;
 export const API_IS_HTTPS = validation.isHttps;
 export const API_CONFIG_ERROR = validation.error;
+
+export function isSafePresignedUploadUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === "https:") return true;
+    const currentProtocol =
+      typeof window !== "undefined" ? window.location.protocol : undefined;
+    return (
+      parsed.protocol === "http:" &&
+      LOCAL_HTTP_HOSTS.has(parsed.hostname) &&
+      currentProtocol !== "https:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+const MEDIA_CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
+const MEDIA_ORIGIN_SENTINEL = "https://baapp.invalid";
+
+export function isSafeMediaUrl(rawUrl?: string | null): rawUrl is string {
+  if (!rawUrl) return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes("\\") || MEDIA_CONTROL_CHAR_REGEX.test(rawUrl)) {
+    return false;
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    try {
+      return (
+        new URL(trimmed, MEDIA_ORIGIN_SENTINEL).origin === MEDIA_ORIGIN_SENTINEL
+      );
+    } catch {
+      return false;
+    }
+  }
+  return isSafePresignedUploadUrl(trimmed);
+}

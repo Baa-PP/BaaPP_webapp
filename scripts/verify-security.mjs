@@ -114,7 +114,11 @@ for (const line of envLines) {
 console.log(
   "2. Validando política HTTPS y rechazo de credenciales en src/api/config.ts..."
 );
-const { validateApiBaseUrl } = await importApiModule("config.ts");
+const {
+  validateApiBaseUrl,
+  isSafePresignedUploadUrl,
+  isSafeMediaUrl,
+} = await importApiModule("config.ts");
 
 assert.equal(
   validateApiBaseUrl("https://du6aq4me7fp0q.cloudfront.net/api/v1/").isHttps,
@@ -141,6 +145,40 @@ assert.ok(
   validateApiBaseUrl("http://localhost:5000/api/v1", "https:").error !== null,
   "Debe bloquear Mixed Content cuando el portal corre en HTTPS y el API en HTTP"
 );
+
+assert.equal(
+  isSafePresignedUploadUrl("https://bucket.s3.amazonaws.com/key.jpg"),
+  true
+);
+assert.equal(
+  isSafePresignedUploadUrl("http://bucket.s3.amazonaws.com/key.jpg"),
+  false
+);
+assert.equal(
+  isSafePresignedUploadUrl("https://user:pass@bucket.s3.amazonaws.com/key.jpg"),
+  false
+);
+assert.equal(isSafeMediaUrl("/media/test.jpg"), true);
+assert.equal(isSafeMediaUrl("//evil.example.com/a.jpg"), false);
+assert.equal(isSafeMediaUrl("/\\media.example/image.jpg"), false);
+assert.equal(isSafeMediaUrl("/\t/media.example/image.jpg"), false);
+assert.equal(isSafeMediaUrl("javascript:alert(1)"), false);
+const prevWindowInConfigCheck = globalThis.window;
+globalThis.window = { location: { protocol: "http:", hash: "#/inventario" } };
+assert.equal(
+  isSafePresignedUploadUrl("http://localhost:9000/bucket/key.jpg"),
+  true
+);
+globalThis.window = { location: { protocol: "https:", hash: "#/inventario" } };
+assert.equal(
+  isSafePresignedUploadUrl("http://localhost:9000/bucket/key.jpg"),
+  false
+);
+if (prevWindowInConfigCheck === undefined) {
+  delete globalThis.window;
+} else {
+  globalThis.window = prevWindowInConfigCheck;
+}
 
 console.log("3. Auditando el bundle generado por Vite en dist/...");
 assert.ok(

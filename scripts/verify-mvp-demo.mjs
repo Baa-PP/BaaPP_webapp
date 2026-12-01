@@ -34,6 +34,7 @@ const nodeTestStubPlugin = {
         "export const LineChart = {};",
         "export const GridComponent = {};",
         "export const LegendComponent = {};",
+        "export const MarkLineComponent = {};",
         "export const TooltipComponent = {};",
         "export const CanvasRenderer = {};",
         "export default { use, init };",
@@ -111,14 +112,35 @@ function recordResult(id, title, status, details) {
 // Criterio 1: Sincronización campo -> portal (last_sync_at + ficha + pesajes)
 // ---------------------------------------------------------------------------
 console.log("1. Verificando Criterio 1: sincronización campo -> portal...");
-const appSource = readFileSync(path.join(srcDir, "App.tsx"), "utf8");
-assert.ok(
-  appSource.includes("lastSyncedAt") && appSource.includes("last_sync_at"),
-  "App.tsx debe normalizar lastSyncedAt / last_sync_at del rancho"
+const ranchApiMod = await importTsModule("src/features/ranch/ranchApi.ts", {
+  external: ["zustand"],
+});
+const normalizedRanches = ranchApiMod.normalizeRanches({
+  ranches: [
+    {
+      id: "ranch-camel",
+      name: "Los Sauces",
+      lastSyncedAt: "2026-11-20T18:30:00Z",
+    },
+    {
+      id: "ranch-snake",
+      ranch_name: "La Curva",
+      last_sync_at: "2026-11-20T19:00:00Z",
+    },
+  ],
+});
+assert.equal(normalizedRanches.length, 2);
+assert.equal(normalizedRanches[0].last_sync_at, "2026-11-20T18:30:00Z");
+assert.equal(normalizedRanches[1].last_sync_at, "2026-11-20T19:00:00Z");
+
+const portalShellSource = readFileSync(
+  path.join(srcDir, "layout", "PortalShell.tsx"),
+  "utf8"
 );
 assert.ok(
-  appSource.includes("Última sync móvil"),
-  "App.tsx debe mostrar el indicador de última sincronización móvil en la barra superior"
+  portalShellSource.includes("Última sync móvil") &&
+    portalShellSource.includes("selectedRanch.last_sync_at"),
+  "PortalShell.tsx debe mostrar el indicador de última sincronización móvil en la barra superior"
 );
 
 const certMod = await importTsModule(
@@ -161,17 +183,19 @@ recordResult(
   "7.2.1",
   "Sincronización campo -> portal",
   "PASS",
-  "Normalización de last_sync_at en App.tsx y ficha/pesajes/S3 en AnimalCertificate.tsx verificadas (requiere ensayo vivo con BaaPP-app + BE-016)."
+  "Normalización de lastSyncedAt/last_sync_at en ranchApi.ts, indicador móvil en PortalShell.tsx y ficha/pesajes/S3 en AnimalCertificate.tsx verificadas (requiere ensayo vivo con BaaPP-app + BE-016)."
 );
 
 // ---------------------------------------------------------------------------
 // Criterio 2: Multi-rancho sin re-login (WEB-005 + BE-002)
 // ---------------------------------------------------------------------------
 console.log("2. Verificando Criterio 2: multi-rancho sin re-login (WEB-005)...");
+const appSource = readFileSync(path.join(srcDir, "App.tsx"), "utf8");
 assert.ok(
   appSource.includes("handleRanchChange") &&
-    appSource.includes("qc.invalidateQueries()"),
-  "App.tsx debe invalidar cachés de TanStack Query al cambiar de rancho sin re-login"
+    appSource.includes("qc.invalidateQueries()") &&
+    portalShellSource.includes("onRanchChange"),
+  "App.tsx y PortalShell.tsx deben invalidar cachés de TanStack Query al cambiar de rancho sin re-login"
 );
 
 // Bundlear store + apiFetch juntos en un solo módulo para compartir la misma instancia de Zustand

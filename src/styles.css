@@ -753,15 +753,9 @@ a {
   font-size: 13px;
 }
 
-.searches,
 .facets {
   display: grid;
   gap: 12px;
-}
-
-.searches {
-  grid-template-columns: repeat(3, 1fr);
-  margin-bottom: 12px;
 }
 
 .facets {
@@ -1996,10 +1990,6 @@ td small,
     align-items: flex-start;
   }
 
-  .searches {
-    grid-template-columns: 1fr;
-  }
-
   .facets {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -2247,8 +2237,7 @@ td small,
   border: 1px solid #BBF7D0;
 }
 
-.birth-readonly-tag,
-.birth-audit-tag {
+.birth-readonly-tag {
   display: inline-block;
   font-size: 12px;
   font-weight: 600;
@@ -4840,10 +4829,7 @@ td small,
 }
 
 /* --- WEB-027: Escritorio >= 1280px, pantallas medianas (769-1180px) y compatibilidad Firefox/Chrome/Edge --- */
-.table-wrap,
-.table-scroll,
-.births-table-wrap,
-.analytics-table-wrap {
+.table-wrap {
   scrollbar-width: thin;
   scrollbar-color: #94A3B8 #F1F5F9;
 }

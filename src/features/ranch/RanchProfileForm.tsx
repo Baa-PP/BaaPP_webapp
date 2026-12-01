@@ -1,43 +1,15 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { apiFetch, getSessionGeneration } from '../../api/client';
+import { getSessionGeneration } from '../../api/client';
 import type { Ranch } from '../../store/useRanchContextStore';
+import {
+  ALLOWED_WEANING_DAYS,
+  toValidWeaningDays,
+  updateRanchProfile,
+  type WeaningTargetDays,
+} from './ranchApi';
 
-export const ALLOWED_WEANING_DAYS = [60, 75, 90] as const;
-export type WeaningTargetDays = (typeof ALLOWED_WEANING_DAYS)[number];
-const DEFAULT_WEANING_DAYS: WeaningTargetDays = 75;
-
-function toValidWeaningDays(value?: number): WeaningTargetDays {
-  return value === 60 || value === 75 || value === 90 ? value : DEFAULT_WEANING_DAYS;
-}
-
-function normalizeRanchResponse(
-  raw: unknown,
-  fallback: {
-    ranchId: string;
-    name: string;
-    address: string;
-    owner: string;
-    weaningTargetDays: WeaningTargetDays;
-  }
-): Ranch {
-  const obj = ((raw as Record<string, unknown>)?.data ?? raw) as Record<string, unknown>;
-  const rawWeaning = obj?.weaningTargetDays ?? obj?.weaning_days_target ?? obj?.weaningDaysTarget;
-  return {
-    id: String(obj?.id ?? obj?.ranchId ?? obj?.ranch_id ?? fallback.ranchId).trim(),
-    name: String(obj?.name ?? obj?.ranchName ?? obj?.ranch_name ?? fallback.name),
-    address: String(obj?.address ?? obj?.domicilio ?? fallback.address),
-    owner_name: String(obj?.owner ?? obj?.owner_name ?? obj?.ownerName ?? obj?.propietario ?? fallback.owner),
-    weaning_days_target:
-      rawWeaning !== undefined
-        ? toValidWeaningDays(Number(rawWeaning))
-        : fallback.weaningTargetDays,
-    last_sync_at:
-      typeof (obj?.lastSyncedAt ?? obj?.last_sync_at ?? obj?.lastSyncAt) === 'string'
-        ? String(obj?.lastSyncedAt ?? obj?.last_sync_at ?? obj?.lastSyncAt)
-        : undefined,
-  };
-}
+export { ALLOWED_WEANING_DAYS, type WeaningTargetDays };
 
 interface RanchProfileFormProps {
   ranch: Ranch | null;
@@ -77,29 +49,21 @@ export function RanchProfileForm({ ranch, loading, error, onRetry, onSaved }: Ra
   }, [ranch?.id, ranch?.name, ranch?.address, ranch?.owner_name, ranch?.weaning_days_target]);
 
   const updateMutation = useMutation({
-    mutationFn: async (payload: {
+    mutationFn: (payload: {
       ranchId: string;
       name: string;
       address: string;
       owner: string;
       weaningTargetDays: WeaningTargetDays;
       sessionGen: number;
-    }) => {
-      const response = await apiFetch<unknown>(
-        `/ranches/${encodeURIComponent(payload.ranchId)}`,
-        {
-          method: 'PUT',
-          ranchId: payload.ranchId,
-          body: JSON.stringify({
-            name: payload.name,
-            address: payload.address,
-            owner: payload.owner,
-            weaningTargetDays: payload.weaningTargetDays,
-          }),
-        }
-      );
-      return normalizeRanchResponse(response, payload);
-    },
+    }) =>
+      updateRanchProfile({
+        ranchId: payload.ranchId,
+        name: payload.name,
+        address: payload.address,
+        owner: payload.owner,
+        weaningTargetDays: payload.weaningTargetDays,
+      }),
     onSuccess: (updated, variables) => {
       if (getSessionGeneration() !== variables.sessionGen) {
         return;

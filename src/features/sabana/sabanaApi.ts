@@ -1,4 +1,11 @@
 import { apiFetch, apiFetchRaw, type ApiError } from "../../api/client";
+import { normalizeSex } from "../../utils/domainLabels";
+import {
+  asNonEmptyString,
+  asRecord,
+  toFiniteNumber,
+  unwrapData,
+} from "../../utils/normalize";
 import {
   computeSabanaAge,
   getTodayIsoDate,
@@ -42,25 +49,6 @@ const SABANA_PAGE_SIZE = 500;
 const MAX_AUTO_PAGES = 20;
 const PAGE_FETCH_CONCURRENCY = 3;
 
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function toFiniteNumber(value: unknown): number | undefined {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : undefined;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) return undefined;
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
-}
-
 function normalizeIsoDate(value: unknown): string | undefined {
   const str = asNonEmptyString(value);
   if (!str) return undefined;
@@ -69,12 +57,8 @@ function normalizeIsoDate(value: unknown): string | undefined {
   return str;
 }
 
-function normalizeSex(value: unknown): "HEMBRA" | "MACHO" {
-  const normalized = (asNonEmptyString(value) ?? "").toUpperCase();
-  if (normalized === "MALE" || normalized === "MACHO" || normalized === "M") {
-    return "MACHO";
-  }
-  return "HEMBRA";
+function normalizeSabanaSex(value: unknown): "HEMBRA" | "MACHO" {
+  return normalizeSex(value) === "MALE" ? "MACHO" : "HEMBRA";
 }
 
 function normalizeConcepcion(value: unknown): "MN" | "IA" | "TE" {
@@ -85,10 +69,10 @@ function normalizeConcepcion(value: unknown): "MN" | "IA" | "TE" {
 }
 
 export function normalizeSabanaRow(raw: unknown): SabanaRow | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
+  const r = asRecord(raw);
+  if (!r) return null;
 
-  const folio = asNonEmptyString(r.folio ?? r.folioInterno ?? r.folio_interno);
+  const folio = asNonEmptyString(r.folio, r.folioInterno, r.folio_interno);
   if (!folio) return null;
 
   const fechaNacimiento =
@@ -97,68 +81,90 @@ export function normalizeSabanaRow(raw: unknown): SabanaRow | null {
     normalizeIsoDate(r.fechaCorteIso ?? r.fecha_corte_iso ?? r.fecha_corte) ??
     getTodayIsoDate();
 
-  const rawEdadDias = toFiniteNumber(r.edadDias ?? r.edad_dias);
-  const rawEdadMeses = toFiniteNumber(r.edadMeses ?? r.edad_meses);
+  const rawEdadDias = toFiniteNumber(r.edadDias, r.edad_dias);
+  const rawEdadMeses = toFiniteNumber(r.edadMeses, r.edad_meses);
   const computedAge = computeSabanaAge(fechaNacimiento, fechaCorteIso);
 
   const edadDias =
-    rawEdadDias !== undefined
+    rawEdadDias !== null
       ? Math.max(0, Math.round(rawEdadDias))
       : computedAge?.edadDias;
   const edadMeses =
-    rawEdadMeses !== undefined
+    rawEdadMeses !== null
       ? Math.round(rawEdadMeses * 10) / 10
       : (computedAge?.edadMeses ??
         (edadDias !== undefined
           ? Math.round((edadDias / 30.0) * 10) / 10
           : undefined));
 
-  const sexo = normalizeSex(r.sexo ?? r.sex);
-  const rawCircumference = toFiniteNumber(
-    r.circunferenciaEscrotalCm ??
-      r.circunferencia_escrotal_cm ??
+  const sexo = normalizeSabanaSex(r.sexo ?? r.sex);
+  const rawCircumference =
+    toFiniteNumber(
+      r.circunferenciaEscrotalCm,
+      r.circunferencia_escrotal_cm,
       r.circunferencia
-  );
+    ) ?? undefined;
 
   return {
     folio,
     adn: asNonEmptyString(r.adn),
-    chipSiniiga: asNonEmptyString(r.chipSiniiga ?? r.chip_siniiga ?? r.chip),
+    chipSiniiga: asNonEmptyString(r.chipSiniiga, r.chip_siniiga, r.chip),
     fechaNacimiento,
     fechaDestete: normalizeIsoDate(r.fechaDestete ?? r.fecha_destete),
     edadMeses,
     edadDias,
-    pesoNacimientoKg: toFiniteNumber(
-      r.pesoNacimientoKg ?? r.peso_nacimiento_kg ?? r.peso_nacimiento
-    ),
-    peso120DiasKg: toFiniteNumber(
-      r.peso120DiasKg ?? r.peso_120_dias_kg ?? r.peso_120_dias
-    ),
-    peso150DiasKg: toFiniteNumber(
-      r.peso150DiasKg ?? r.peso_150_dias_kg ?? r.peso_150_dias
-    ),
-    pesoEvaluacionKg: toFiniteNumber(
-      r.pesoEvaluacionKg ?? r.peso_evaluacion_kg ?? r.peso_evaluacion
-    ),
+    pesoNacimientoKg:
+      toFiniteNumber(
+        r.pesoNacimientoKg,
+        r.peso_nacimiento_kg,
+        r.peso_nacimiento
+      ) ?? undefined,
+    peso120DiasKg:
+      toFiniteNumber(
+        r.peso120DiasKg,
+        r.peso_120_dias_kg,
+        r.peso_120_dias
+      ) ?? undefined,
+    peso150DiasKg:
+      toFiniteNumber(
+        r.peso150DiasKg,
+        r.peso_150_dias_kg,
+        r.peso_150_dias
+      ) ?? undefined,
+    pesoEvaluacionKg:
+      toFiniteNumber(
+        r.pesoEvaluacionKg,
+        r.peso_evaluacion_kg,
+        r.peso_evaluacion
+      ) ?? undefined,
     circunferenciaEscrotalCm: sexo === "HEMBRA" ? undefined : rawCircumference,
-    pesoDesteteKg: toFiniteNumber(
-      r.pesoDesteteKg ?? r.peso_destete_kg ?? r.peso_destete
-    ),
-    tipoDestete: asNonEmptyString(r.tipoDestete ?? r.tipo_destete),
+    pesoDesteteKg:
+      toFiniteNumber(
+        r.pesoDesteteKg,
+        r.peso_destete_kg,
+        r.peso_destete
+      ) ?? undefined,
+    tipoDestete: asNonEmptyString(r.tipoDestete, r.tipo_destete),
     padreFolioInterno: asNonEmptyString(
-      r.padreFolioInterno ?? r.padre_folio_interno ?? r.padre
+      r.padreFolioInterno,
+      r.padre_folio_interno,
+      r.padre
     ),
     folioPadreUno: asNonEmptyString(
-      r.folioPadreUno ?? r.folio_padre_uno
+      r.folioPadreUno,
+      r.folio_padre_uno
     ),
     madreFolioInterno: asNonEmptyString(
-      r.madreFolioInterno ?? r.madre_folio_interno ?? r.madre
+      r.madreFolioInterno,
+      r.madre_folio_interno,
+      r.madre
     ),
     folioMadreUno: asNonEmptyString(
-      r.folioMadreUno ?? r.folio_madre_uno
+      r.folioMadreUno,
+      r.folio_madre_uno
     ),
-    raza: asNonEmptyString(r.raza ?? r.breed) ?? "",
-    tipoParto: asNonEmptyString(r.tipoParto ?? r.tipo_parto) ?? "",
+    raza: asNonEmptyString(r.raza, r.breed) ?? "",
+    tipoParto: asNonEmptyString(r.tipoParto, r.tipo_parto) ?? "",
     concepcion: normalizeConcepcion(
       r.concepcion ?? r.metodoConcepcion ?? r.metodo_concepcion
     ),
@@ -173,10 +179,7 @@ export function normalizeSabanaPage(
   fallbackPage: number,
   fallbackSize: number
 ): SabanaPageResult {
-  const unwrapped =
-    payload && typeof payload === "object" && "data" in payload
-      ? (payload as { data?: unknown }).data ?? payload
-      : payload;
+  const unwrapped = unwrapData(payload);
 
   if (Array.isArray(unwrapped)) {
     const items = unwrapped
@@ -191,9 +194,7 @@ export function normalizeSabanaPage(
     };
   }
 
-  const obj = (unwrapped && typeof unwrapped === "object"
-    ? unwrapped
-    : {}) as Record<string, unknown>;
+  const obj = asRecord(unwrapped) ?? {};
   const rawList = Array.isArray(obj.items)
     ? obj.items
     : Array.isArray(obj.content)
@@ -203,12 +204,12 @@ export function normalizeSabanaPage(
     .map(normalizeSabanaRow)
     .filter((row): row is SabanaRow => row !== null);
 
-  const page = toFiniteNumber(obj.page ?? obj.number) ?? fallbackPage;
+  const page = toFiniteNumber(obj.page, obj.number) ?? fallbackPage;
   const size = toFiniteNumber(obj.size) ?? fallbackSize;
   const totalElements =
-    toFiniteNumber(obj.totalElements ?? obj.total_elements) ?? items.length;
+    toFiniteNumber(obj.totalElements, obj.total_elements) ?? items.length;
   const totalPages =
-    toFiniteNumber(obj.totalPages ?? obj.total_pages) ??
+    toFiniteNumber(obj.totalPages, obj.total_pages) ??
     (size > 0 ? Math.ceil(totalElements / size) : items.length > 0 ? 1 : 0);
 
   return {

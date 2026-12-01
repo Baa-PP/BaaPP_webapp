@@ -1,5 +1,14 @@
 import type { Edge, Node } from '@xyflow/react';
 import { apiFetch } from '../../api/client';
+import { normalizeSex } from '../../utils/domainLabels';
+import { parseDateMs } from '../../utils/formatters';
+import {
+  asNonEmptyString,
+  asRecord,
+  toFiniteNumber,
+  toOptionalBoolean,
+  unwrapData,
+} from '../../utils/normalize';
 
 export type PedigreeSex = 'FEMALE' | 'MALE' | 'UNKNOWN';
 export type PedigreeLineage = 'PATERNAL' | 'MATERNAL';
@@ -85,41 +94,9 @@ export interface PedigreeFlowGraph {
   externalAncestorCount: number;
 }
 
-function asNonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function asBooleanOrNull(value: unknown): boolean | null {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') {
-    const lower = value.trim().toLowerCase();
-    if (lower === 'true') return true;
-    if (lower === 'false') return false;
-  }
-  return null;
-}
-
 function asPositiveInt(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value.trim());
-    if (Number.isInteger(parsed) && parsed > 0) return parsed;
-  }
-  return null;
-}
-
-function normalizeSex(raw: unknown, fallbackPath?: string): PedigreeSex {
-  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
-  if (s === 'FEMALE' || s === 'HEMBRA' || s === 'F' || s === 'H') return 'FEMALE';
-  if (s === 'MALE' || s === 'MACHO' || s === 'M') return 'MALE';
-  if (fallbackPath) {
-    const last = fallbackPath[fallbackPath.length - 1];
-    if (last === 'M') return 'FEMALE';
-    if (last === 'P') return 'MALE';
-  }
-  return 'UNKNOWN';
+  const parsed = toFiniteNumber(value);
+  return parsed !== null && Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function normalizeStatus(raw: unknown): PedigreeStatus {
@@ -186,60 +163,34 @@ export function generationLabel(generation: number): string {
   }
 }
 
-function parseDateMs(value?: string | null): number {
-  if (!value) return NaN;
-  const parsed = new Date(value + (value.length === 10 ? 'T00:00:00' : ''));
-  return parsed.getTime();
-}
-
-/**
- * Normaliza la respuesta de GET /api/v1/animals/{id}/pedigree?generations=3|4 (BE-006).
- * Contrato principal BE-006 (`PedigreeController.kt`):
- *   `{ subject, generations, ancestors, offspring }` en camelCase.
- * También acepta filas en snake_case compatibles con la vista SQL `v_genealogia`
- * (`V4__vistas.sql`, donde `ancestro_id` identifica al ancestro y `animal_id` al ejemplar).
- */
 export function normalizePedigreeResponse(
   raw: unknown,
   fallbackSubject?: Partial<PedigreeSubject>
 ): PedigreeData {
-  const unwrapped =
-    raw && typeof raw === 'object' && 'data' in (raw as Record<string, unknown>)
-      ? (raw as Record<string, unknown>).data
-      : raw;
-  const root = (
-    unwrapped && typeof unwrapped === 'object' ? unwrapped : {}
-  ) as Record<string, unknown>;
-
-  const rawSubject = (
-    root.subject && typeof root.subject === 'object'
-      ? root.subject
-      : root.animal && typeof root.animal === 'object'
-        ? root.animal
-        : {}
-  ) as Record<string, unknown>;
+  const root = asRecord(unwrapData(raw)) ?? {};
+  const rawSubject = asRecord(root.subject) ?? asRecord(root.animal) ?? {};
 
   const subject: PedigreeSubject = {
     id:
-      asNonEmptyString(rawSubject.id ?? rawSubject.animalId ?? rawSubject.animal_id) ??
+      asNonEmptyString(rawSubject.id, rawSubject.animalId, rawSubject.animal_id) ??
       fallbackSubject?.id ??
       '',
     folioInterno:
-      asNonEmptyString(rawSubject.folioInterno ?? rawSubject.folio_interno) ??
+      asNonEmptyString(rawSubject.folioInterno, rawSubject.folio_interno) ??
       fallbackSubject?.folioInterno ??
       'Sin folio',
     registroUno:
       asNonEmptyString(
-        rawSubject.registroUno ??
-          rawSubject.registro_uno ??
-          rawSubject.folioUno ??
-          rawSubject.folio_uno
+        rawSubject.registroUno,
+        rawSubject.registro_uno,
+        rawSubject.folioUno,
+        rawSubject.folio_uno
       ) ??
       fallbackSubject?.registroUno ??
       null,
     sex: normalizeSex(rawSubject.sex ?? rawSubject.sexo ?? fallbackSubject?.sex),
     breed:
-      asNonEmptyString(rawSubject.breed ?? rawSubject.raza) ??
+      asNonEmptyString(rawSubject.breed, rawSubject.raza) ??
       fallbackSubject?.breed ??
       null,
     color:
@@ -248,31 +199,35 @@ export function normalizePedigreeResponse(
       null,
     breeder:
       asNonEmptyString(
-        rawSubject.breeder ??
-          rawSubject.criador ??
-          rawSubject.criadorName ??
-          rawSubject.criador_name
+        rawSubject.breeder,
+        rawSubject.criador,
+        rawSubject.criadorName,
+        rawSubject.criador_name
       ) ??
       fallbackSubject?.breeder ??
       null,
     birthDate:
-      asNonEmptyString(rawSubject.birthDate ?? rawSubject.birth_date ?? rawSubject.fecha_nacimiento) ??
+      asNonEmptyString(
+        rawSubject.birthDate,
+        rawSubject.birth_date,
+        rawSubject.fecha_nacimiento
+      ) ??
       fallbackSubject?.birthDate ??
       null,
     status: normalizeStatus(rawSubject.status ?? rawSubject.estado ?? fallbackSubject?.status),
     externalSireFolio:
       asNonEmptyString(
-        rawSubject.externalSireFolio ??
-          rawSubject.external_sire_folio ??
-          rawSubject.folio_padre_externo
+        rawSubject.externalSireFolio,
+        rawSubject.external_sire_folio,
+        rawSubject.folio_padre_externo
       ) ??
       fallbackSubject?.externalSireFolio ??
       null,
     externalDamFolio:
       asNonEmptyString(
-        rawSubject.externalDamFolio ??
-          rawSubject.external_dam_folio ??
-          rawSubject.folio_madre_externo
+        rawSubject.externalDamFolio,
+        rawSubject.external_dam_folio,
+        rawSubject.folio_madre_externo
       ) ??
       fallbackSubject?.externalDamFolio ??
       null,
@@ -291,26 +246,30 @@ export function normalizePedigreeResponse(
   const ancestorByPath = new Map<string, PedigreeAncestor>();
 
   for (const item of rawAncestors) {
-    if (!item || typeof item !== 'object') continue;
-    const row = item as Record<string, unknown>;
+    const row = asRecord(item);
+    if (!row) continue;
     const path = normalizePath(row.path ?? row.ruta);
     if (!path) continue;
 
     const generation = asPositiveInt(row.generation ?? row.generacion) ?? path.length;
     // En la vista SQL `v_genealogia`, `animal_id` es el sujeto y `ancestro_id` es el ancestro;
     // dar prioridad a `ancestro_id` antes de caer en `animalId` / `animal_id` (BE-006).
-    const animalId = asNonEmptyString(
-      row.ancestro_id ?? row.animalId ?? row.animal_id ?? row.id
-    );
-    const explicitRegistered = asBooleanOrNull(row.registered ?? row.registrado);
+    const animalId =
+      asNonEmptyString(
+        row.ancestro_id,
+        row.animalId,
+        row.animal_id,
+        row.id
+      ) ?? null;
+    const explicitRegistered = toOptionalBoolean(row.registered, row.registrado);
     const registered = explicitRegistered !== null ? explicitRegistered : Boolean(animalId);
     const folioInterno =
-      asNonEmptyString(row.folioInterno ?? row.folio_interno ?? row.folio) ??
+      asNonEmptyString(row.folioInterno, row.folio_interno, row.folio) ??
       (registered ? 'Sin folio' : 'Externo sin folio');
     const sex = normalizeSex(row.sex ?? row.sexo, path);
     const lineage = normalizeLineage(row.lineage ?? row.linea, path);
     const relationship =
-      asNonEmptyString(row.relationship ?? row.parentesco) ??
+      asNonEmptyString(row.relationship, row.parentesco) ??
       defaultRelationshipForPath(path, sex);
 
     const parsed: PedigreeAncestor = {
@@ -321,18 +280,29 @@ export function normalizePedigreeResponse(
       registered: registered && Boolean(animalId),
       animalId: registered ? animalId : null,
       folioInterno,
-      registroUno: asNonEmptyString(
-        row.registroUno ?? row.registro_uno ?? row.folioUno ?? row.folio_uno
-      ),
+      registroUno:
+        asNonEmptyString(
+          row.registroUno,
+          row.registro_uno,
+          row.folioUno,
+          row.folio_uno
+        ) ?? null,
       sex,
-      breed: asNonEmptyString(row.breed ?? row.raza),
-      color: asNonEmptyString(row.color),
-      breeder: asNonEmptyString(
-        row.breeder ?? row.criador ?? row.criadorName ?? row.criador_name
-      ),
-      birthDate: asNonEmptyString(
-        row.birthDate ?? row.birth_date ?? row.fecha_nacimiento
-      ),
+      breed: asNonEmptyString(row.breed, row.raza) ?? null,
+      color: asNonEmptyString(row.color) ?? null,
+      breeder:
+        asNonEmptyString(
+          row.breeder,
+          row.criador,
+          row.criadorName,
+          row.criador_name
+        ) ?? null,
+      birthDate:
+        asNonEmptyString(
+          row.birthDate,
+          row.birth_date,
+          row.fecha_nacimiento
+        ) ?? null,
       status:
         row.status != null || row.estado != null
           ? normalizeStatus(row.status ?? row.estado)
@@ -400,23 +370,30 @@ export function normalizePedigreeResponse(
 
   const offspringById = new Map<string, PedigreeOffspring>();
   for (const item of rawOffspring) {
-    if (!item || typeof item !== 'object') continue;
-    const row = item as Record<string, unknown>;
-    const id = asNonEmptyString(row.id ?? row.animalId ?? row.animal_id);
+    const row = asRecord(item);
+    if (!row) continue;
+    const id = asNonEmptyString(row.id, row.animalId, row.animal_id);
     if (!id) continue;
     offspringById.set(id, {
       id,
       folioInterno:
-        asNonEmptyString(row.folioInterno ?? row.folio_interno) ?? 'Sin folio',
-      registroUno: asNonEmptyString(row.registroUno ?? row.registro_uno),
+        asNonEmptyString(row.folioInterno, row.folio_interno) ?? 'Sin folio',
+      registroUno: asNonEmptyString(row.registroUno, row.registro_uno) ?? null,
       sex: normalizeSex(row.sex ?? row.sexo),
-      birthDate: asNonEmptyString(
-        row.birthDate ?? row.birth_date ?? row.fecha_nacimiento
-      ),
+      birthDate:
+        asNonEmptyString(
+          row.birthDate,
+          row.birth_date,
+          row.fecha_nacimiento
+        ) ?? null,
       status: normalizeStatus(row.status ?? row.estado),
-      deathDate: asNonEmptyString(
-        row.deathDate ?? row.death_date ?? row.fecha_muerte ?? row.mortalityDate
-      ),
+      deathDate:
+        asNonEmptyString(
+          row.deathDate,
+          row.death_date,
+          row.fecha_muerte,
+          row.mortalityDate
+        ) ?? null,
     });
   }
 

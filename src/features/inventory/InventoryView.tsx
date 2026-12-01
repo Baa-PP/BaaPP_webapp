@@ -1,277 +1,22 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '../../api/client';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
+import { labelOf } from '../../utils/domainLabels';
+import { formatDateEs } from '../../utils/formatters';
+import {
+  ANIMAL_STATUSES,
+  countActiveFilters,
+  EMPTY_INVENTORY_FILTERS,
+  fetchAnimalsPage,
+  LIFE_STAGES,
+  PAGE_SIZES,
+  REPRODUCTIVE_STATUSES,
+  type AnimalPage,
+  type AnimalSummary,
+  type InventoryFilters,
+} from './inventoryApi';
 
-export interface AnimalSummary {
-  id: string;
-  ranchId?: string;
-  folioInterno: string;
-  siniigaChip?: string | null;
-  registroUno?: string | null;
-  sex?: string;
-  lifeStage?: string;
-  reproductiveStatus?: string;
-  breed?: string;
-  color?: string;
-  birthDate?: string;
-  ageDays?: number;
-  criador?: string | null;
-  propietario?: string;
-  latestWeightKg?: number | null;
-  latestWeightDate?: string | null;
-  status?: string;
-  mortalityDate?: string | null;
-  mortalityCause?: string | null;
-}
-
-export interface AnimalPage {
-  items: AnimalSummary[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
-
-export interface InventoryFilters {
-  q: string;
-  sexo: string;
-  etapa_vida: string;
-  estado_reproductivo: string;
-  raza: string;
-  estado: string;
-}
-
-const EMPTY_FILTERS: InventoryFilters = {
-  q: '',
-  sexo: '',
-  etapa_vida: '',
-  estado_reproductivo: '',
-  raza: '',
-  estado: '',
-};
-
-const PAGE_SIZES = [20, 50, 100] as const;
-
-const LIFE_STAGES = [
-  'LAMB_LACTATING',
-  'LAMB_FATTENING',
-  'EWE_REPLACEMENT',
-  'ADULT',
-] as const;
-
-const REPRODUCTIVE_STATUSES = [
-  'EMPTY',
-  'PREGNANT',
-  'LACTATING',
-  'STUD_RAM',
-] as const;
-
-const ANIMAL_STATUSES = ['ACTIVE', 'SOLD', 'DECEASED'] as const;
-
-const LABELS: Record<string, string> = {
-  FEMALE: 'Hembra',
-  MALE: 'Macho',
-  LAMB_LACTATING: 'Cordero lactante',
-  LAMB_FATTENING: 'Cordero en engorda',
-  EWE_REPLACEMENT: 'Reemplazo',
-  ADULT: 'Adulto',
-  EMPTY: 'Vacía',
-  PREGNANT: 'Gestante',
-  LACTATING: 'Lactante',
-  STUD_RAM: 'Semental',
-  ACTIVE: 'Activo',
-  SOLD: 'Vendido',
-  DECEASED: 'Fallecido',
-};
-
-function labelOf(value?: string | null): string {
-  if (!value) return '—';
-  return LABELS[value] || value.replace(/_/g, ' ').toLowerCase();
-}
-
-function formatDate(value?: string | null): string {
-  if (!value) return '—';
-  const parsed = new Date(value + (value.length === 10 ? 'T00:00:00' : ''));
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
-}
-
-function buildAnimalsQueryString(
-  filters: InventoryFilters,
-  page: number,
-  size: number
-): string {
-  const params = new URLSearchParams();
-  const q = filters.q.trim();
-  const raza = filters.raza.trim();
-  if (q) params.set('q', q);
-  if (filters.sexo) params.set('sexo', filters.sexo);
-  if (filters.etapa_vida) params.set('etapa_vida', filters.etapa_vida);
-  if (filters.estado_reproductivo) {
-    params.set('estado_reproductivo', filters.estado_reproductivo);
-  }
-  if (raza) params.set('raza', raza);
-  if (filters.estado) params.set('estado', filters.estado);
-  params.set('page', String(page));
-  params.set('size', String(size));
-  return `?${params.toString()}`;
-}
-
-function normalizeAnimal(raw: unknown): AnimalSummary | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const a = raw as Record<string, unknown>;
-  const id = String(a.id ?? a.animalId ?? a.animal_id ?? '').trim();
-  if (!id) return null;
-
-  const rawWeight = a.latestWeightKg ?? a.latest_weight_kg ?? a.ultimo_peso_kg;
-  const parsedWeight =
-    rawWeight !== null && rawWeight !== undefined && rawWeight !== ''
-      ? Number(rawWeight)
-      : null;
-
-  const rawAge = a.ageDays ?? a.age_days ?? a.edad_dias;
-  const parsedAge =
-    rawAge !== null && rawAge !== undefined && rawAge !== ''
-      ? Number(rawAge)
-      : undefined;
-
-  return {
-    id,
-    ranchId:
-      typeof (a.ranchId ?? a.ranch_id) === 'string'
-        ? String(a.ranchId ?? a.ranch_id)
-        : undefined,
-    folioInterno: String(
-      a.folioInterno ?? a.folio_interno ?? ''
-    ).trim(),
-    siniigaChip:
-      typeof (a.siniigaChip ?? a.siniiga_chip ?? a.chip_siniiga) === 'string'
-        ? String(a.siniigaChip ?? a.siniiga_chip ?? a.chip_siniiga)
-        : null,
-    registroUno:
-      typeof (a.registroUno ?? a.registro_uno) === 'string'
-        ? String(a.registroUno ?? a.registro_uno)
-        : null,
-    sex: typeof (a.sex ?? a.sexo) === 'string' ? String(a.sex ?? a.sexo) : undefined,
-    lifeStage:
-      typeof (a.lifeStage ?? a.life_stage ?? a.etapa_vida) === 'string'
-        ? String(a.lifeStage ?? a.life_stage ?? a.etapa_vida)
-        : undefined,
-    reproductiveStatus:
-      typeof (a.reproductiveStatus ?? a.reproductive_status ?? a.estado_reproductivo) === 'string'
-        ? String(a.reproductiveStatus ?? a.reproductive_status ?? a.estado_reproductivo)
-        : undefined,
-    breed: typeof (a.breed ?? a.raza) === 'string' ? String(a.breed ?? a.raza) : undefined,
-    color: typeof a.color === 'string' ? a.color : undefined,
-    birthDate:
-      typeof (a.birthDate ?? a.birth_date ?? a.fecha_nacimiento) === 'string'
-        ? String(a.birthDate ?? a.birth_date ?? a.fecha_nacimiento)
-        : undefined,
-    ageDays: parsedAge !== undefined && Number.isFinite(parsedAge) ? parsedAge : undefined,
-    criador:
-      typeof (a.criador ?? a.criador_name) === 'string'
-        ? String(a.criador ?? a.criador_name)
-        : null,
-    propietario:
-      typeof (a.propietario ?? a.owner_name ?? a.ranch_name) === 'string'
-        ? String(a.propietario ?? a.owner_name ?? a.ranch_name)
-        : undefined,
-    latestWeightKg:
-      parsedWeight !== null && Number.isFinite(parsedWeight) ? parsedWeight : null,
-    latestWeightDate:
-      typeof (a.latestWeightDate ?? a.latest_weight_date ?? a.fecha_ultimo_peso) === 'string'
-        ? String(a.latestWeightDate ?? a.latest_weight_date ?? a.fecha_ultimo_peso)
-        : null,
-    status:
-      typeof (a.status ?? a.estado) === 'string'
-        ? String(a.status ?? a.estado)
-        : undefined,
-    mortalityDate:
-      typeof (a.mortalityDate ?? a.mortality_date ?? a.fecha_muerte) === 'string'
-        ? String(a.mortalityDate ?? a.mortality_date ?? a.fecha_muerte)
-        : null,
-    mortalityCause:
-      typeof (a.mortalityCause ?? a.mortality_cause ?? a.causa_muerte) === 'string'
-        ? String(a.mortalityCause ?? a.mortality_cause ?? a.causa_muerte)
-        : null,
-  };
-}
-
-function normalizeAnimalPage(
-  raw: unknown,
-  requestedPage: number,
-  requestedSize: number
-): AnimalPage {
-  const unwrapped =
-    raw && typeof raw === 'object' && 'data' in (raw as Record<string, unknown>)
-      ? (raw as Record<string, unknown>).data
-      : raw;
-
-  if (Array.isArray(unwrapped)) {
-    const items = unwrapped
-      .map(normalizeAnimal)
-      .filter((item): item is AnimalSummary => item !== null);
-    return {
-      items,
-      page: 0,
-      size: requestedSize,
-      totalElements: items.length,
-      totalPages: items.length > 0 ? 1 : 0,
-    };
-  }
-
-  const obj = (unwrapped && typeof unwrapped === 'object'
-    ? unwrapped
-    : {}) as Record<string, unknown>;
-  const rawItems =
-    (Array.isArray(obj.items) && obj.items) ||
-    (Array.isArray(obj.content) && obj.content) ||
-    (Array.isArray(obj.animals) && obj.animals) ||
-    (Array.isArray(obj.results) && obj.results) ||
-    [];
-
-  const items = rawItems
-    .map(normalizeAnimal)
-    .filter((item): item is AnimalSummary => item !== null);
-
-  const totalElements = Number.isFinite(Number(obj.totalElements))
-    ? Number(obj.totalElements)
-    : items.length;
-  const page = Number.isFinite(Number(obj.page)) ? Number(obj.page) : requestedPage;
-  const size =
-    Number.isFinite(Number(obj.size)) && Number(obj.size) > 0
-      ? Number(obj.size)
-      : requestedSize;
-  const totalPages = Number.isFinite(Number(obj.totalPages))
-    ? Number(obj.totalPages)
-    : totalElements > 0
-      ? Math.ceil(totalElements / size)
-      : 0;
-
-  return {
-    items,
-    page,
-    size,
-    totalElements,
-    totalPages,
-  };
-}
-
-function countActiveFilters(filters: InventoryFilters): number {
-  let count = 0;
-  if (filters.q.trim()) count += 1;
-  if (filters.sexo) count += 1;
-  if (filters.etapa_vida) count += 1;
-  if (filters.estado_reproductivo) count += 1;
-  if (filters.raza.trim()) count += 1;
-  if (filters.estado) count += 1;
-  return count;
-}
+export type { AnimalSummary, AnimalPage, InventoryFilters };
 
 interface InventoryViewProps {
   username: string;
@@ -292,8 +37,8 @@ export function InventoryView({
   ranchesError,
   onRetryRanches,
 }: InventoryViewProps) {
-  const [draft, setDraft] = useState<InventoryFilters>(EMPTY_FILTERS);
-  const [applied, setApplied] = useState<InventoryFilters>(EMPTY_FILTERS);
+  const [draft, setDraft] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
+  const [applied, setApplied] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
   const [pageState, setPageState] = useState<{ ranchId: string | null; page: number }>({
     ranchId: activeRanchId,
     page: 0,
@@ -322,17 +67,13 @@ export function InventoryView({
 
   const animalsQuery = useQuery({
     queryKey: ['animals', username, activeRanchId, applied, page, size] as const,
-    queryFn: async ({ queryKey }) => {
-      const ranchId = queryKey[2];
-      const filters = queryKey[3];
-      const targetPage = queryKey[4];
-      const targetSize = queryKey[5];
-      const qs = buildAnimalsQueryString(filters, targetPage, targetSize);
-      const res = await apiFetch<unknown>(`/animals${qs}`, {
-        ranchId: ranchId ?? undefined,
-      });
-      return normalizeAnimalPage(res, targetPage, targetSize);
-    },
+    queryFn: ({ queryKey }) =>
+      fetchAnimalsPage(
+        queryKey[3],
+        queryKey[4],
+        queryKey[5],
+        queryKey[2] ?? undefined
+      ),
     enabled: canQueryAnimals,
   });
 
@@ -343,8 +84,8 @@ export function InventoryView({
   }
 
   function handleResetFilters() {
-    setDraft(EMPTY_FILTERS);
-    setApplied(EMPTY_FILTERS);
+    setDraft(EMPTY_INVENTORY_FILTERS);
+    setApplied(EMPTY_INVENTORY_FILTERS);
     setPage(0);
   }
 
@@ -602,7 +343,7 @@ export function InventoryView({
                           href={`#/inventario/${encodeURIComponent(a.id)}`}
                         >
                           {a.folioInterno || 'Sin arete'}
-                          <small>Nació {formatDate(a.birthDate)}</small>
+                          <small>Nació {formatDateEs(a.birthDate)}</small>
                         </a>
                       </td>
                       <td>
@@ -640,7 +381,7 @@ export function InventoryView({
                           ? `${a.latestWeightKg.toFixed(1)} kg`
                           : '—'}
                         <small>
-                          {a.latestWeightDate ? formatDate(a.latestWeightDate) : 'Sin pesaje'}
+                          {a.latestWeightDate ? formatDateEs(a.latestWeightDate) : 'Sin pesaje'}
                         </small>
                       </td>
                       <td>
@@ -650,7 +391,7 @@ export function InventoryView({
                           {labelOf(a.status)}
                         </span>
                         {a.status === 'DECEASED' && a.mortalityDate && (
-                          <small>{formatDate(a.mortalityDate)}</small>
+                          <small>{formatDateEs(a.mortalityDate)}</small>
                         )}
                       </td>
                       <td>

@@ -44,14 +44,16 @@ export type EChartsOption = ComposeOption<
 
 export interface EChartPanelProps {
   option: EChartsOption;
-  height?: number;
+  height?: number | null;
   ariaLabel: string;
+  className?: string;
 }
 
 export function EChartPanel({
   option,
   height = 290,
   ariaLabel,
+  className = 'echart-canvas',
 }: EChartPanelProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -91,8 +93,8 @@ export function EChartPanel({
   return (
     <div
       ref={containerRef}
-      className="echart-canvas"
-      style={{ height: `${height}px` }}
+      className={className}
+      style={height !== null ? { height: `${height}px` } : undefined}
       role="img"
       aria-label={ariaLabel}
     />

@@ -1,136 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch, getSessionGeneration } from '../../api/client';
-import { API_IS_HTTPS } from '../../api/config';
+import { getSessionGeneration } from '../../api/client';
+import { isSafeMediaUrl } from '../../api/config';
+import { labelOf } from '../../utils/domainLabels';
+import { formatDateEs } from '../../utils/formatters';
+import { asNonEmptyString } from '../../utils/normalize';
 import { AnimalWeightsSection } from './AnimalWeightsSection';
+import {
+  fetchPresignedAnimalPhoto,
+  normalizeAnimalDetail,
+  type AnimalDetail,
+  type AnimalWeight,
+} from './inventoryApi';
+
+export { normalizeAnimalDetail, type AnimalDetail, type AnimalWeight };
 
 const PedigreeTreeSection = lazy(() => import('../pedigree/PedigreeTreeSection'));
-
-export interface AnimalWeight {
-  id?: string;
-  milestone: string;
-  weightKg: number;
-  date?: string;
-  scrotalCircumferenceCm?: number | null;
-}
-
-export interface AnimalDetail {
-  id: string;
-  ranchId?: string;
-  folioInterno: string;
-  siniigaChip?: string | null;
-  registroUno?: string | null;
-  adn?: string | null;
-  breed?: string;
-  color?: string;
-  sex: 'FEMALE' | 'MALE' | 'UNKNOWN';
-  birthDate?: string;
-  ageDays?: number;
-  weaningDate?: string | null;
-  entryReason?: string;
-  criador?: string | null;
-  propietario?: string | null;
-  lifeStage?: string;
-  reproductiveStatus?: string;
-  status?: string;
-  parturitionType?: string;
-  conceptionMethod?: string;
-  mortalityDate?: string | null;
-  mortalityCause?: string | null;
-  lifeStageAtDeath?: string | null;
-  sireLabel?: string | null;
-  sireUno?: string | null;
-  damLabel?: string | null;
-  damUno?: string | null;
-  weights: AnimalWeight[];
-  photoS3Key?: string | null;
-  photoUrl?: string | null;
-}
-
-const LABELS: Record<string, string> = {
-  FEMALE: 'Hembra',
-  MALE: 'Macho',
-  UNKNOWN: 'Sexo sin especificar',
-  LAMB_LACTATING: 'Cordero lactante',
-  LAMB_FATTENING: 'Cordero en engorda',
-  EWE_REPLACEMENT: 'Reemplazo',
-  ADULT: 'Adulto',
-  EMPTY: 'Vacía',
-  PREGNANT: 'Gestante',
-  LACTATING: 'Lactante',
-  STUD_RAM: 'Semental',
-  ACTIVE: 'Activo',
-  SOLD: 'Vendido',
-  DECEASED: 'Fallecido',
-  BIRTH: 'Nacimiento',
-  WEANING: 'Destete',
-  DAY_120: '120 días',
-  DAY_150: '150 días',
-  EVALUATION: 'Evaluación',
-  MN: 'Monta natural',
-  IA: 'Inseminación artificial',
-  TE: 'Transferencia de embriones',
-  SIMPLE: 'Parto simple',
-  TWIN: 'Parto gemelar',
-  DOBLE: 'Parto doble',
-  TRIPLET: 'Parto triple',
-  TRIPLE: 'Parto triple',
-  QUADRUPLET: 'Parto cuádruple',
-  QUINTUPLET: 'Parto quíntuple',
-  PURCHASE: 'Compra',
-  REENTRY: 'Reingreso',
-  TRANSFER: 'Traslado',
-  OTHER: 'Otro',
-};
-
-function labelOf(value?: string | null): string {
-  if (!value) return '—';
-  return LABELS[value] || value.replace(/_/g, ' ').toLowerCase();
-}
-
-function asNonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-export function parseStrictFiniteNumber(value: unknown): number | null {
-  if (value === null || value === undefined || typeof value === 'boolean') return null;
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed === '') return null;
-    const num = Number(trimmed);
-    return Number.isFinite(num) ? num : null;
-  }
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  return null;
-}
-
-function isSafeHttpUrl(raw?: string | null): raw is string {
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.username || parsed.password) return false;
-    if (API_IS_HTTPS) {
-      return parsed.protocol === 'https:';
-    }
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
-export function formatDate(value?: string | null): string {
-  if (!value) return '—';
-  const parsed = new Date(value + (value.length === 10 ? 'T00:00:00' : ''));
-  if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
-}
 
 /**
  * Calcula la edad dinámica en meses y días calendario a partir de birthDate.
@@ -183,108 +67,6 @@ export function formatDynamicAge(
   return '—';
 }
 
-function normalizeWeights(raw: unknown): AnimalWeight[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item): AnimalWeight | null => {
-      if (!item || typeof item !== 'object') return null;
-      const m = item as Record<string, unknown>;
-      const weightKg = parseStrictFiniteNumber(m.weightKg ?? m.weight_kg ?? m.peso_kg);
-      if (weightKg === null || weightKg <= 0) return null;
-      const parsedScrotal = parseStrictFiniteNumber(
-        m.scrotalCircumferenceCm ??
-          m.scrotal_circumference_cm ??
-          m.circunferencia_escrotal_cm
-      );
-      return {
-        id: asNonEmptyString(m.id) ?? undefined,
-        milestone: String(m.milestone ?? m.hito ?? '').toUpperCase(),
-        weightKg,
-        date: asNonEmptyString(m.date ?? m.measured_at ?? m.fecha) ?? undefined,
-        scrotalCircumferenceCm:
-          parsedScrotal !== null && parsedScrotal > 0 ? parsedScrotal : null,
-      };
-    })
-    .filter((w): w is AnimalWeight => w !== null);
-}
-
-export function normalizeAnimalDetail(raw: unknown): AnimalDetail {
-  const unwrapped =
-    raw && typeof raw === 'object' && 'data' in (raw as Record<string, unknown>)
-      ? (raw as Record<string, unknown>).data
-      : raw;
-  const nested =
-    unwrapped && typeof unwrapped === 'object' && 'animal' in (unwrapped as Record<string, unknown>)
-      ? (unwrapped as Record<string, unknown>).animal
-      : unwrapped;
-  const a = (nested && typeof nested === 'object' ? nested : {}) as Record<string, unknown>;
-
-  const rawSex = String(a.sex ?? a.sexo ?? '').trim().toUpperCase();
-  const sex: AnimalDetail['sex'] =
-    rawSex === 'FEMALE' ? 'FEMALE' : rawSex === 'MALE' ? 'MALE' : 'UNKNOWN';
-
-  const parsedAgeDays = parseStrictFiniteNumber(a.ageDays ?? a.age_days ?? a.edad_dias) ?? undefined;
-
-  return {
-    id: String(a.id ?? a.animalId ?? a.animal_id ?? '').trim(),
-    ranchId: asNonEmptyString(a.ranchId ?? a.ranch_id) ?? undefined,
-    folioInterno: asNonEmptyString(a.folioInterno ?? a.folio_interno) ?? '',
-    siniigaChip: asNonEmptyString(a.siniigaChip ?? a.siniiga_chip ?? a.chip_siniiga),
-    registroUno: asNonEmptyString(a.registroUno ?? a.registro_uno),
-    adn: asNonEmptyString(a.adn),
-    breed: asNonEmptyString(a.breed ?? a.raza) ?? undefined,
-    color: asNonEmptyString(a.color) ?? undefined,
-    sex,
-    birthDate: asNonEmptyString(a.birthDate ?? a.birth_date ?? a.fecha_nacimiento) ?? undefined,
-    ageDays:
-      parsedAgeDays !== undefined && Number.isFinite(parsedAgeDays) ? parsedAgeDays : undefined,
-    weaningDate: asNonEmptyString(a.weaningDate ?? a.weaning_date ?? a.fecha_destete),
-    entryReason: asNonEmptyString(a.entryReason ?? a.entry_reason ?? a.motivo_alta) ?? undefined,
-    criador: asNonEmptyString(a.criador) ?? asNonEmptyString(a.criador_name),
-    propietario: asNonEmptyString(a.propietario) ?? asNonEmptyString(a.owner_name),
-    lifeStage: asNonEmptyString(a.lifeStage ?? a.life_stage ?? a.etapa_vida) ?? undefined,
-    reproductiveStatus:
-      asNonEmptyString(
-        a.reproductiveStatus ?? a.reproductive_status ?? a.estado_reproductivo
-      ) ?? undefined,
-    status: asNonEmptyString(a.status ?? a.estado) ?? undefined,
-    parturitionType:
-      asNonEmptyString(a.parturitionType ?? a.birth_type ?? a.tipo_parto) ?? undefined,
-    conceptionMethod:
-      asNonEmptyString(a.conceptionMethod ?? a.conception_method ?? a.metodo_concepcion) ??
-      undefined,
-    mortalityDate: asNonEmptyString(
-      a.mortalityDate ?? a.mortality_date ?? a.fecha_muerte ?? a.saleDate ?? a.sale_date
-    ),
-    mortalityCause: asNonEmptyString(
-      a.mortalityCause ??
-        a.mortality_cause ??
-        a.causa_muerte ??
-        a.saleCause ??
-        a.sale_cause ??
-        a.saleReason ??
-        a.sale_reason
-    ),
-    lifeStageAtDeath: asNonEmptyString(
-      a.lifeStageAtDeath ?? a.life_stage_at_death ?? a.etapa_al_morir
-    ),
-    sireLabel: asNonEmptyString(
-      a.sire_name ?? a.padre_name ?? a.padre ?? a.sire ?? a.externalSireFolio ?? a.folio_padre_externo
-    ),
-    sireUno: asNonEmptyString(a.sire_uno ?? a.folio_uno_padre ?? a.sire_folio ?? a.padre_folio),
-    damLabel: asNonEmptyString(
-      a.dam_name ?? a.madre_name ?? a.madre ?? a.dam ?? a.externalDamFolio ?? a.folio_madre_externo
-    ),
-    damUno: asNonEmptyString(a.dam_uno ?? a.folio_uno_madre ?? a.dam_folio ?? a.madre_folio),
-    weights: normalizeWeights(a.weights ?? a.measurements ?? a.weight_measurements ?? a.pesajes),
-    photoS3Key: asNonEmptyString(a.photoS3Key ?? a.photo_s3_key ?? a.foto_s3_key),
-    photoUrl:
-      [a.photoUrl, a.presigned_photo_url, a.photo_presigned_url, a.photo_url]
-        .map(asNonEmptyString)
-        .find((url): url is string => isSafeHttpUrl(url)) ?? null,
-  };
-}
-
 interface AnimalPhotoProps {
   animalId: string;
   initialUrl?: string | null;
@@ -294,7 +76,7 @@ interface AnimalPhotoProps {
 }
 
 function AnimalPhoto({ animalId, initialUrl, s3Key, ranchId, altText }: AnimalPhotoProps) {
-  const safeInitial = isSafeHttpUrl(initialUrl) ? initialUrl : null;
+  const safeInitial = isSafeMediaUrl(initialUrl) ? initialUrl.trim() : null;
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(safeInitial);
   const [loadingUrl, setLoadingUrl] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -310,13 +92,9 @@ function AnimalPhoto({ animalId, initialUrl, s3Key, ranchId, altText }: AnimalPh
     setLoadingUrl(true);
     setFetchError('');
     try {
-      const res = await apiFetch<{ downloadUrl?: string; url?: string; data?: { downloadUrl?: string } }>(
-        `/media/presigned-download?s3Key=${encodeURIComponent(s3Key)}`,
-        { ranchId }
-      );
+      const nextUrl = await fetchPresignedAnimalPhoto(s3Key, ranchId);
       if (seq !== reqSeqRef.current || getSessionGeneration() !== sessionGen) return;
-      const nextUrl = res?.downloadUrl ?? res?.data?.downloadUrl ?? res?.url ?? null;
-      if (isSafeHttpUrl(nextUrl)) {
+      if (nextUrl) {
         setResolvedUrl(nextUrl);
         setImgError(false);
       } else {
@@ -502,7 +280,7 @@ export function AnimalCertificate({
             {(isDeceased || animal.mortalityDate) && (
               <div>
                 <dt>{isDeceased ? 'Fecha de fallecimiento' : 'Fecha de venta / baja'}</dt>
-                <dd>{animal.mortalityDate ? formatDate(animal.mortalityDate) : 'No registrada'}</dd>
+                <dd>{animal.mortalityDate ? formatDateEs(animal.mortalityDate) : 'No registrada'}</dd>
               </div>
             )}
             {(isDeceased || animal.mortalityCause) && (
@@ -555,7 +333,7 @@ export function AnimalCertificate({
             </div>
             <div>
               <dt>Fecha de nacimiento</dt>
-              <dd>{formatDate(animal.birthDate)}</dd>
+              <dd>{formatDateEs(animal.birthDate)}</dd>
             </div>
             <div>
               <dt>{isDeceased && animal.mortalityDate ? 'Edad al fallecer' : 'Edad actual'}</dt>

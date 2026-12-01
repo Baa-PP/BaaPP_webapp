@@ -9,7 +9,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { ApiError } from '../../api/client';
-import { formatDate, type AnimalDetail } from '../inventory/AnimalCertificate';
+import { formatDateEs } from '../../utils/formatters';
+import type { AnimalDetail } from '../inventory/AnimalCertificate';
 import { PedigreeNode } from './PedigreeNode';
 import {
   buildPedigreeFlowGraph,
@@ -383,7 +384,7 @@ export function PedigreeTreeSection({
                             UNO: <b>{child.registroUno || '—'}</b>
                           </span>
                           <span>
-                            Nacimiento: <b>{formatDate(child.birthDate)}</b>
+                            Nacimiento: <b>{formatDateEs(child.birthDate)}</b>
                           </span>
                         </div>
 
@@ -391,7 +392,7 @@ export function PedigreeTreeSection({
                           <span className={`pedigree-status-pill ${statusInfo.className}`}>
                             {statusInfo.label}
                             {child.status === 'DECEASED' && child.deathDate
-                              ? ` · ${formatDate(child.deathDate)}`
+                              ? ` · ${formatDateEs(child.deathDate)}`
                               : ''}
                           </span>
                           <span className="pedigree-offspring-cta">Ver cría →</span>

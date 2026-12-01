@@ -1,47 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch, getSessionGeneration } from '../../api/client';
+import { getSessionGeneration } from '../../api/client';
+import { isAuditRole as checkAuditRole } from '../../auth/permissions';
 import { ModalDialog } from '../../components/ModalDialog';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
+import { formatDateEs } from '../../utils/formatters';
 import {
   fetchPresignedEvidenceDownload,
   RecordedBirthAuditSummary,
-  sanitizeHttpMediaUrl,
 } from './auditApi';
 import { BirthAuditHistory } from './BirthAuditHistory';
 import { BirthAuditModal, BirthAuditMode } from './BirthAuditModal';
+import {
+  applyBirthLockState,
+  compareBirthDatesDesc,
+  fetchAllBirthsPages,
+  getCurrentYearMonth,
+  getYearOptions,
+  LOCK_THRESHOLD_DAYS,
+  MONTH_FILTER_REGEX,
+  MONTHS_ES,
+  normalizeBirth,
+  normalizeBirthList,
+  type BirthRecord,
+} from './birthsApi';
 import { SiniigaReconciliationView } from './SiniigaReconciliationView';
 import {
-  computeDaysElapsed,
   extractYearMonth,
   getLocalDateKey,
 } from './siniigaReconciliation';
 
-export interface BirthRecord {
-  id: string;
-  ranchId?: string;
-  damId?: string;
-  damLabel: string;
-  damUno?: string;
-  sireId?: string;
-  sireLabel: string;
-  sireUno?: string;
-  externalSireFolio?: string;
-  conceptionMethod?: string;
-  birthDate: string;
-  liveBornCount: number;
-  stillbornCount: number;
-  registeredLambsCount: number | null;
-  subsequentDeceasedCount: number;
-  requestedChipsCount: number | null;
-  evidencePhotoUrl?: string;
-  evidencePhotoS3Key?: string;
-  serverLocked: boolean;
-  isLocked: boolean;
-  daysElapsed: number | null;
-  parturitionType?: string;
-  notes?: string;
-}
+export { normalizeBirth, normalizeBirthList, type BirthRecord };
 
 export interface BirthsViewProps {
   username: string;
@@ -52,401 +41,6 @@ export interface BirthsViewProps {
   ranchesLoading: boolean;
   ranchesError?: string;
   onRetryRanches?: () => void;
-}
-
-const AUDIT_ROLES = new Set(['ASSOCIATION_SUPERUSER', 'VET_TECHNICIAN']);
-const LOCK_THRESHOLD_DAYS = 30;
-
-function toNonEmptyString(...values: unknown[]): string | undefined {
-  for (const v of values) {
-    if (typeof v === 'string') {
-      const trimmed = v.trim();
-      if (trimmed.length > 0) return trimmed;
-    }
-  }
-  return undefined;
-}
-
-function toOptionalNonNegativeInt(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.trunc(n);
-}
-
-function firstValidInt(...values: unknown[]): number | null {
-  for (const v of values) {
-    const parsed = toOptionalNonNegativeInt(v);
-    if (parsed !== null) return parsed;
-  }
-  return null;
-}
-
-const MAX_BIRTHS_PAGES = 20;
-const MONTH_FILTER_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MONTHS_ES = [
-  { value: '01', label: 'Enero' },
-  { value: '02', label: 'Febrero' },
-  { value: '03', label: 'Marzo' },
-  { value: '04', label: 'Abril' },
-  { value: '05', label: 'Mayo' },
-  { value: '06', label: 'Junio' },
-  { value: '07', label: 'Julio' },
-  { value: '08', label: 'Agosto' },
-  { value: '09', label: 'Septiembre' },
-  { value: '10', label: 'Octubre' },
-  { value: '11', label: 'Noviembre' },
-  { value: '12', label: 'Diciembre' },
-] as const;
-
-function getCurrentYearMonth(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
-}
-
-function getYearOptions(selectedYear?: string): string[] {
-  const currentYear = new Date().getFullYear();
-  const years = new Set<string>();
-  for (let y = currentYear + 1; y >= currentYear - 10; y -= 1) {
-    years.add(String(y));
-  }
-  if (selectedYear && /^\d{4}$/.test(selectedYear)) {
-    years.add(selectedYear);
-  }
-  return Array.from(years).sort((a, b) => b.localeCompare(a));
-}
-
-function readNextBirthsPage(payload: unknown, currentPage: number): number | undefined {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
-  const root = payload as Record<string, unknown>;
-  const unwrapped =
-    'data' in root && root.data && typeof root.data === 'object' && !Array.isArray(root.data)
-      ? (root.data as Record<string, unknown>)
-      : root;
-  const totalPages = toOptionalNonNegativeInt(
-    unwrapped.totalPages ?? unwrapped.total_pages
-  );
-  if (totalPages !== null) {
-    return currentPage + 1 < totalPages ? currentPage + 1 : undefined;
-  }
-  const hasNext = unwrapped.hasNext ?? unwrapped.has_next;
-  if (hasNext === true) {
-    return currentPage + 1;
-  }
-  return undefined;
-}
-
-async function fetchAllBirthsPages(
-  ranchId: string | undefined,
-  month: string,
-  signal?: AbortSignal
-): Promise<{ rawPayload: unknown; births: BirthRecord[] }> {
-  const validMonth = MONTH_FILTER_REGEX.test(month) ? month : '';
-  const baseParams = validMonth ? `month=${encodeURIComponent(validMonth)}` : '';
-  const firstQs = baseParams ? `?${baseParams}` : '';
-  const firstPayload = await apiFetch<unknown>(`/births${firstQs}`, {
-    ranchId,
-    signal,
-  });
-  const deduped = new Map<string, BirthRecord>();
-  for (const item of normalizeBirthList(firstPayload)) {
-    deduped.set(item.id, item);
-  }
-
-  let nextPage = readNextBirthsPage(firstPayload, 0);
-  let pagesLoaded = 1;
-  while (nextPage !== undefined && pagesLoaded < MAX_BIRTHS_PAGES) {
-    const pageParams = [baseParams, `page=${nextPage}`].filter(Boolean).join('&');
-    const nextPayload = await apiFetch<unknown>(`/births?${pageParams}`, {
-      ranchId,
-      signal,
-    });
-    const nextItems = normalizeBirthList(nextPayload);
-    if (nextItems.length === 0) break;
-    for (const item of nextItems) {
-      deduped.set(item.id, item);
-    }
-    pagesLoaded += 1;
-    nextPage = readNextBirthsPage(nextPayload, nextPage);
-  }
-
-  return {
-    rawPayload: firstPayload,
-    births: Array.from(deduped.values()),
-  };
-}
-
-function formatDate(value?: string): string {
-  if (!value) return '—';
-  const trimmed = value.trim();
-  if (!trimmed) return '—';
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
-    ? `${trimmed}T00:00:00`
-    : trimmed;
-  const parsed = new Date(normalized);
-  if (Number.isNaN(parsed.getTime())) return trimmed;
-  return new Intl.DateTimeFormat('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(parsed);
-}
-
-function compareBirthDatesDesc(a: BirthRecord, b: BirthRecord): number {
-  const isoA = /^(\d{4}-\d{2}-\d{2})/.exec(a.birthDate)?.[1] ?? '';
-  const isoB = /^(\d{4}-\d{2}-\d{2})/.exec(b.birthDate)?.[1] ?? '';
-  if (isoA && isoB && isoA !== isoB) {
-    return isoB.localeCompare(isoA);
-  }
-  const timeA = a.birthDate ? new Date(a.birthDate).getTime() : NaN;
-  const timeB = b.birthDate ? new Date(b.birthDate).getTime() : NaN;
-  if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
-    return timeB - timeA;
-  }
-  return b.id.localeCompare(a.id);
-}
-
-export function normalizeBirth(raw: unknown, index: number): BirthRecord | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-
-  const id =
-    toNonEmptyString(
-      obj.id,
-      obj.birthId,
-      obj.birth_id,
-      obj.partoId,
-      obj.parto_id,
-      typeof obj.id === 'number' ? String(obj.id) : undefined
-    ) ?? `birth-${index}`;
-
-  const birthDate =
-    toNonEmptyString(obj.birthDate, obj.birth_date, obj.fecha_parto, obj.fecha) ??
-    '';
-
-  const damLabel =
-    toNonEmptyString(
-      obj.damFolio,
-      obj.dam_folio,
-      obj.madre_folio,
-      obj.damName,
-      obj.dam_name,
-      obj.madre_name,
-      obj.madre,
-      obj.externalDamFolio,
-      obj.external_dam_folio,
-      obj.damId,
-      obj.dam_id
-    ) ?? '—';
-
-  const sireLabel =
-    toNonEmptyString(
-      obj.sireFolio,
-      obj.sire_folio,
-      obj.padre_folio,
-      obj.sireName,
-      obj.sire_name,
-      obj.padre_name,
-      obj.padre,
-      obj.externalSireFolio,
-      obj.external_sire_folio,
-      obj.sireId,
-      obj.sire_id
-    ) ?? '—';
-
-  const lambsArray = obj.lambs ?? obj.crias ?? obj.offspring;
-  const registeredLambsCount = Array.isArray(lambsArray)
-    ? lambsArray.length
-    : firstValidInt(
-        obj.registeredLambsCount,
-        obj.registered_lambs_count,
-        obj.registeredLambs,
-        obj.registered_lambs,
-        obj.crias_registradas,
-        obj.registeredCount,
-        obj.registered_count
-      );
-
-  const liveBornCount =
-    firstValidInt(
-      obj.liveBornCount,
-      obj.live_born_count,
-      obj.liveBirths,
-      obj.live_births,
-      obj.nacidos_vivos
-    ) ?? 0;
-
-  const stillbornCount =
-    firstValidInt(
-      obj.stillbornCount,
-      obj.stillborn_count,
-      obj.stillborn,
-      obj.stillbirths,
-      obj.nacidos_muertos
-    ) ?? 0;
-
-  const explicitSubsequentDeceased = firstValidInt(
-    obj.subsequentDeceasedCount,
-    obj.subsequent_deceased_count,
-    obj.subsequentDeathsCount,
-    obj.subsequent_deaths_count,
-    obj.deceasedOffspringCount,
-    obj.deceased_offspring_count,
-    obj.deceasedLambsCount,
-    obj.deceased_lambs_count,
-    obj.criasMuertasDespues,
-    obj.crias_muertas_despues,
-    obj.criasMuertasPosteriores,
-    obj.crias_muertas_posteriores,
-    obj.criasFallecidasPosteriores,
-    obj.crias_fallecidas_posteriores,
-    obj.postBirthDeaths,
-    obj.post_birth_deaths
-  );
-
-  const subsequentDeceasedFromLambs = Array.isArray(lambsArray)
-    ? lambsArray.filter((child) => {
-        if (!child || typeof child !== 'object' || Array.isArray(child)) {
-          return false;
-        }
-        const childObj = child as Record<string, unknown>;
-        const rawChildStatus = toNonEmptyString(
-          childObj.status,
-          childObj.estado
-        )?.toUpperCase();
-        return (
-          rawChildStatus === 'DECEASED' ||
-          rawChildStatus === 'DEAD' ||
-          rawChildStatus === 'FALLECIDO' ||
-          rawChildStatus === 'FALLECIDA'
-        );
-      }).length
-    : null;
-
-  const subsequentDeceasedCount =
-    explicitSubsequentDeceased ?? subsequentDeceasedFromLambs ?? 0;
-
-  const requestedChipsCount = firstValidInt(
-    obj.requestedChips,
-    obj.requested_chips,
-    obj.requestedTags,
-    obj.requested_tags,
-    obj.requestedEarTags,
-    obj.requested_ear_tags,
-    obj.aretesSolicitados,
-    obj.aretes_solicitados,
-    obj.chipsSolicitados,
-    obj.chips_solicitados
-  );
-
-  const evidencePhotoUrl = sanitizeHttpMediaUrl(
-    toNonEmptyString(
-      obj.evidencePhotoUrl,
-      obj.evidence_photo_url,
-      obj.presignedEvidencePhotoUrl,
-      obj.presigned_evidence_photo_url,
-      obj.photoPresignedUrl,
-      obj.photo_presigned_url,
-      obj.presignedPhotoUrl,
-      obj.presigned_photo_url,
-      obj.photoUrl,
-      obj.photo_url,
-      obj.foto_evidencia_url,
-      obj.foto_evidencia
-    )
-  );
-
-  const evidencePhotoS3Key = toNonEmptyString(
-    obj.evidencePhotoS3Key,
-    obj.evidence_photo_s3_key,
-    obj.foto_evidencia_s3_key
-  );
-
-  const daysElapsed = computeDaysElapsed(birthDate);
-  const rawStatus = toNonEmptyString(obj.status, obj.estado)?.toUpperCase();
-  const explicitLocked =
-    obj.isLocked === true ||
-    obj.locked === true ||
-    obj.isBlocked === true ||
-    obj.is_blocked === true ||
-    obj.bloqueado === true;
-
-  const serverLocked =
-    explicitLocked ||
-    rawStatus === 'LOCKED' ||
-    rawStatus === 'BLOQUEADO';
-
-  const isLocked =
-    serverLocked ||
-    (daysElapsed !== null && daysElapsed > LOCK_THRESHOLD_DAYS);
-
-  return {
-    id,
-    ranchId: toNonEmptyString(obj.ranchId, obj.ranch_id, obj.ranchoId, obj.rancho_id),
-    damId: toNonEmptyString(obj.damId, obj.dam_id, obj.madreId, obj.madre_id),
-    damLabel,
-    damUno: toNonEmptyString(obj.damUno, obj.dam_uno, obj.folio_uno_madre),
-    sireId: toNonEmptyString(obj.sireId, obj.sire_id, obj.padreId, obj.padre_id),
-    sireLabel,
-    sireUno: toNonEmptyString(obj.sireUno, obj.sire_uno, obj.folio_uno_padre),
-    externalSireFolio: toNonEmptyString(
-      obj.externalSireFolio,
-      obj.external_sire_folio,
-      obj.sementalExternoFolio,
-      obj.semental_externo_folio
-    ),
-    conceptionMethod: toNonEmptyString(
-      obj.conceptionMethod,
-      obj.conception_method,
-      obj.metodoConcepcion,
-      obj.metodo_concepcion
-    ),
-    birthDate,
-    liveBornCount,
-    stillbornCount,
-    registeredLambsCount,
-    subsequentDeceasedCount,
-    requestedChipsCount,
-    evidencePhotoUrl,
-    evidencePhotoS3Key,
-    serverLocked,
-    isLocked,
-    daysElapsed,
-    parturitionType: toNonEmptyString(
-      obj.parturitionType,
-      obj.birthType,
-      obj.birth_type,
-      obj.tipo_parto
-    ),
-    notes: toNonEmptyString(obj.notes, obj.notas),
-  };
-}
-
-export function normalizeBirthList(payload: unknown): BirthRecord[] {
-  const unwrapped =
-    payload && typeof payload === 'object' && 'data' in (payload as Record<string, unknown>)
-      ? (payload as Record<string, unknown>).data
-      : payload;
-
-  let rawList: unknown[] = [];
-  if (Array.isArray(payload)) {
-    rawList = payload;
-  } else if (Array.isArray(unwrapped)) {
-    rawList = unwrapped;
-  } else if (unwrapped && typeof unwrapped === 'object') {
-    const obj = unwrapped as Record<string, unknown>;
-    const candidate =
-      obj.births ?? obj.partos ?? obj.items ?? obj.content ?? obj.results;
-    if (Array.isArray(candidate)) {
-      rawList = candidate;
-    }
-  }
-
-  return rawList
-    .map((item, idx) => normalizeBirth(item, idx))
-    .filter((item): item is BirthRecord => item !== null);
 }
 
 export function BirthsView({
@@ -483,7 +77,7 @@ export function BirthsView({
   const evidenceTriggerRef = useRef<HTMLElement | null>(null);
   const auditTriggerRef = useRef<HTMLElement | null>(null);
 
-  const isAuditRole = AUDIT_ROLES.has(userRole);
+  const isAuditRole = checkAuditRole(userRole);
   const effectiveTab =
     activeTab === 'history' && !isAuditRole ? 'births' : activeTab;
 
@@ -619,29 +213,15 @@ export function BirthsView({
     ? reconciliationQuery
     : birthsQuery;
 
-  const reconciliationBirths = (
-    reconciliationSource.data?.births ?? []
-  ).map((birth) => {
-    const daysElapsed = computeDaysElapsed(birth.birthDate, localDateKey);
-    const isLocked =
-      birth.serverLocked ||
-      (daysElapsed !== null && daysElapsed > LOCK_THRESHOLD_DAYS);
-    if (birth.daysElapsed === daysElapsed && birth.isLocked === isLocked) {
-      return birth;
-    }
-    return { ...birth, daysElapsed, isLocked };
-  });
+  const reconciliationBirths = applyBirthLockState(
+    reconciliationSource.data?.births ?? [],
+    localDateKey
+  );
 
-  const allBirths = (birthsQuery.data?.births ?? []).map((birth) => {
-    const daysElapsed = computeDaysElapsed(birth.birthDate, localDateKey);
-    const isLocked =
-      birth.serverLocked ||
-      (daysElapsed !== null && daysElapsed > LOCK_THRESHOLD_DAYS);
-    if (birth.daysElapsed === daysElapsed && birth.isLocked === isLocked) {
-      return birth;
-    }
-    return { ...birth, daysElapsed, isLocked };
-  });
+  const allBirths = applyBirthLockState(
+    birthsQuery.data?.births ?? [],
+    localDateKey
+  );
 
   const selectedEvidence =
     activeRanchId && selectedEvidenceId
@@ -822,7 +402,7 @@ export function BirthsView({
             </strong>
             <p className="birth-audit-success-detail">
               Madre: <b>{lastAuditSummary.damLabel}</b> · Fecha:{' '}
-              {formatDate(lastAuditSummary.birthDate)}
+              {formatDateEs(lastAuditSummary.birthDate)}
             </p>
             <p className="birth-audit-success-detail">
               <span>Anterior: {lastAuditSummary.previousSummary}</span> →{' '}
@@ -1141,7 +721,7 @@ export function BirthsView({
                     className={b.isLocked ? 'birth-row-locked' : undefined}
                   >
                     <td>
-                      <strong>{formatDate(b.birthDate)}</strong>
+                      <strong>{formatDateEs(b.birthDate)}</strong>
                       {b.daysElapsed !== null && (
                         <small>
                           hace {b.daysElapsed}{' '}
@@ -1224,7 +804,7 @@ export function BirthsView({
                           onClick={(e) =>
                             openAuditModal('correct', b, e.currentTarget)
                           }
-                          aria-label={`${b.isLocked ? 'Corregir (auditado)' : 'Auditar'} parto de ${b.damLabel} (${formatDate(b.birthDate)})`}
+                          aria-label={`${b.isLocked ? 'Corregir (auditado)' : 'Auditar'} parto de ${b.damLabel} (${formatDateEs(b.birthDate)})`}
                         >
                           {b.isLocked ? 'Corregir (auditado)' : 'Auditar'}
                         </button>
@@ -1254,7 +834,7 @@ export function BirthsView({
             <>
               Madre: <b>{selectedEvidence.damLabel}</b> · Padre:{' '}
               <b>{selectedEvidence.sireLabel}</b> · Fecha:{' '}
-              {formatDate(selectedEvidence.birthDate)}
+              {formatDateEs(selectedEvidence.birthDate)}
             </>
           ) : undefined
         }

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
 import { EChartPanel, type EChartsOption } from './EChartPanel';
+import { formatSexLabel, getDestinationMeta } from '../../utils/domainLabels';
+import { escapeHtml, formatDateEs } from '../../utils/formatters';
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
-  escapeHtml,
   formatGramsPerDay,
-  formatShortDateEs,
   formatSignedGramsPerDay,
   formatWeightKg,
   getDataIndex,
@@ -35,45 +35,6 @@ export interface GrowthAnalyticsViewProps {
 type SexFilter = 'ALL' | 'FEMALE' | 'MALE';
 type DestFilter = 'ALL' | GrowthDestinationSuggestion;
 type PaceFilter = 'ALL' | 'SLOW' | 'READY';
-
-function formatSexLabel(sex: 'FEMALE' | 'MALE' | null): string {
-  if (sex === 'FEMALE') return 'Hembra';
-  if (sex === 'MALE') return 'Macho';
-  return '—';
-}
-
-function getDestinationMeta(suggestion: GrowthDestinationSuggestion | null): {
-  code: string;
-  label: string;
-  badgeClass: string;
-} {
-  if (suggestion === 'BREEDING') {
-    return {
-      code: 'BREEDING',
-      label: 'Reemplazo / cría',
-      badgeClass: 'analytics-dest-badge dest-breeding',
-    };
-  }
-  if (suggestion === 'FATTENING') {
-    return {
-      code: 'FATTENING',
-      label: 'Engorda a meta',
-      badgeClass: 'analytics-dest-badge dest-review',
-    };
-  }
-  if (suggestion === 'SELL') {
-    return {
-      code: 'SELL',
-      label: 'Venta recomendada',
-      badgeClass: 'analytics-dest-badge dest-sell',
-    };
-  }
-  return {
-    code: 'SEGUIMIENTO',
-    label: 'Sin clasificar',
-    badgeClass: 'analytics-dest-badge dest-review',
-  };
-}
 
 function getDaysUntilDate(isoDate: string | null): number | null {
   if (!isoDate) return null;
@@ -254,7 +215,7 @@ function buildGdpRankingOption(
           `Fecha est. venta: ${
             item.reachedSaleTarget
               ? 'Peso meta alcanzado'
-              : escapeHtml(formatShortDateEs(item.estimatedSaleDate))
+              : escapeHtml(formatDateEs(item.estimatedSaleDate))
           }`
         );
         return lines.join('<br/>');
@@ -804,7 +765,7 @@ export function GrowthAnalyticsView({
                         {filteredRanking.map((item, idx) => {
                           const originalRank =
                             growth.ranking.findIndex((r) => r.key === item.key) + 1;
-                          const dest = getDestinationMeta(item.suggestion);
+                          const dest = getDestinationMeta(item.suggestion, 'growth');
                           const daysRemaining = getDaysUntilDate(
                             item.estimatedSaleDate
                           );
@@ -910,7 +871,7 @@ export function GrowthAnalyticsView({
                                     </span>
                                     {item.estimatedSaleDate && (
                                       <small>
-                                        {formatShortDateEs(
+                                        {formatDateEs(
                                           item.estimatedSaleDate
                                         )}
                                       </small>
@@ -919,7 +880,7 @@ export function GrowthAnalyticsView({
                                 ) : item.estimatedSaleDate ? (
                                   <div>
                                     <strong>
-                                      {formatShortDateEs(
+                                      {formatDateEs(
                                         item.estimatedSaleDate
                                       )}
                                     </strong>
