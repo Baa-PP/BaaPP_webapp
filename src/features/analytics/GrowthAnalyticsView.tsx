@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RanchContextNotice } from '../../components/RanchContextNotice';
 import { EChartPanel, type EChartsOption } from './EChartPanel';
-import { formatSexLabel, getDestinationMeta } from '../../utils/domainLabels';
+import { formatSexLabel } from '../../utils/domainLabels';
 import { escapeHtml, formatDateEs } from '../../utils/formatters';
 import {
   AlertTriangleIcon,
@@ -14,7 +14,6 @@ import {
 import {
   SLOW_GROWTH_GDP_THRESHOLD_G,
   type GrowthAnimalSeries,
-  type GrowthDestinationSuggestion,
   type GrowthOverviewSummary,
   type GrowthRankEntryRecord,
   type StageWeightPointRecord,
@@ -33,7 +32,6 @@ export interface GrowthAnalyticsViewProps {
 }
 
 type SexFilter = 'ALL' | 'FEMALE' | 'MALE';
-type DestFilter = 'ALL' | GrowthDestinationSuggestion;
 type PaceFilter = 'ALL' | 'SLOW' | 'READY';
 
 function getDaysUntilDate(isoDate: string | null): number | null {
@@ -313,14 +311,12 @@ export function GrowthAnalyticsView({
   const [selectedAnimalKey, setSelectedAnimalKey] = useState('');
   const [search, setSearch] = useState('');
   const [sexFilter, setSexFilter] = useState<SexFilter>('ALL');
-  const [destFilter, setDestFilter] = useState<DestFilter>('ALL');
   const [paceFilter, setPaceFilter] = useState<PaceFilter>('ALL');
 
   useEffect(() => {
     setSelectedAnimalKey('');
     setSearch('');
     setSexFilter('ALL');
-    setDestFilter('ALL');
     setPaceFilter('ALL');
   }, [activeRanchId]);
 
@@ -338,7 +334,6 @@ export function GrowthAnalyticsView({
     const term = search.trim().toLowerCase();
     return growth.ranking.filter((entry) => {
       if (sexFilter !== 'ALL' && entry.sex !== sexFilter) return false;
-      if (destFilter !== 'ALL' && entry.suggestion !== destFilter) return false;
       if (paceFilter === 'SLOW' && !entry.slowGrowth) return false;
       if (paceFilter === 'READY' && !entry.reachedSaleTarget) return false;
       if (term) {
@@ -347,7 +342,7 @@ export function GrowthAnalyticsView({
       }
       return true;
     });
-  }, [growth, search, sexFilter, destFilter, paceFilter]);
+  }, [growth, search, sexFilter, paceFilter]);
 
   const weightCurveOption = useMemo(
     () => (growth ? buildWeightCurveOption(growth, selectedAnimal) : null),
@@ -382,13 +377,11 @@ export function GrowthAnalyticsView({
   const hasActiveFilters =
     search.trim().length > 0 ||
     sexFilter !== 'ALL' ||
-    destFilter !== 'ALL' ||
     paceFilter !== 'ALL';
 
   function resetFilters() {
     setSearch('');
     setSexFilter('ALL');
-    setDestFilter('ALL');
     setPaceFilter('ALL');
   }
 
@@ -662,7 +655,7 @@ export function GrowthAnalyticsView({
                   )}
                 </div>
 
-                <div className="analytics-filter-grid analytics-filter-grid-4">
+                <div className="analytics-filter-grid">
                   <label>
                     Buscar por folio o ID
                     <input
@@ -682,21 +675,6 @@ export function GrowthAnalyticsView({
                       <option value="ALL">Todos los sexos</option>
                       <option value="FEMALE">Hembras</option>
                       <option value="MALE">Machos</option>
-                    </select>
-                  </label>
-
-                  <label>
-                    Destino sugerido
-                    <select
-                      value={destFilter}
-                      onChange={(e) =>
-                        setDestFilter(e.target.value as DestFilter)
-                      }
-                    >
-                      <option value="ALL">Todos los destinos</option>
-                      <option value="BREEDING">BREEDING · Reemplazo / cría</option>
-                      <option value="FATTENING">FATTENING · Engorda</option>
-                      <option value="SELL">SELL · Venta</option>
                     </select>
                   </label>
 
@@ -758,14 +736,12 @@ export function GrowthAnalyticsView({
                           <th className="num">GDP (g/día)</th>
                           <th className="num">Vs promedio rancho</th>
                           <th>Fecha est. venta ({growth.saleWeightTargetKg} kg)</th>
-                          <th>Destino sugerido</th>
                         </tr>
                       </thead>
                       <tbody>
                         {filteredRanking.map((item, idx) => {
                           const originalRank =
                             growth.ranking.findIndex((r) => r.key === item.key) + 1;
-                          const dest = getDestinationMeta(item.suggestion, 'growth');
                           const daysRemaining = getDaysUntilDate(
                             item.estimatedSaleDate
                           );
@@ -899,13 +875,6 @@ export function GrowthAnalyticsView({
                                     Sin proyección (GDP ≤ 20 g/d)
                                   </span>
                                 )}
-                              </td>
-
-                              <td>
-                                <div className={dest.badgeClass}>
-                                  <strong>{dest.code}</strong>
-                                  <span>{dest.label}</span>
-                                </div>
                               </td>
                             </tr>
                           );

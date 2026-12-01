@@ -160,7 +160,7 @@ export function getPageTitle(s: Session | null, url: string): string {
     return 'Sin módulos habilitados';
   }
   if (url === 'sabana' && canSabana(s)) {
-    return 'Sábana oficial (24 columnas A–X)';
+    return 'Tabla general';
   }
   if (url === 'rancho' && canEditRanch(s)) {
     return 'Perfil del rancho';

@@ -138,9 +138,9 @@ const portalShellSource = readFileSync(
   "utf8"
 );
 assert.ok(
-  portalShellSource.includes("Última sync móvil") &&
-    portalShellSource.includes("selectedRanch.last_sync_at"),
-  "PortalShell.tsx debe mostrar el indicador de última sincronización móvil en la barra superior"
+  portalShellSource.includes("onRanchChange") &&
+    portalShellSource.includes("availableRanches"),
+  "PortalShell.tsx debe mantener el selector y contexto de rancho activo en la barra superior"
 );
 
 const certMod = await importTsModule(

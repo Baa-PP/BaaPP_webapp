@@ -74,6 +74,7 @@ export function SabanaView({
   const [cutoffDateOverride, setCutoffDateOverride] = useState("");
   const [sorting, setSorting] = useState<SortingState>([{ id: "folio", desc: false }]);
   const [pinPreset, setPinPreset] = useState<PinPreset>("folio");
+  const [showTableOptions, setShowTableOptions] = useState(false);
   const [exportState, setExportState] = useState<ExportState>({ status: "idle" });
 
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +125,12 @@ export function SabanaView({
   const effectiveCutoffIso = hasValidCustomCutoff
     ? cutoffDateOverride
     : serverCutoffIso;
+  const hasCustomCutoff =
+    hasValidCustomCutoff && cutoffDateOverride !== serverCutoffIso;
+  const activeOptionsCount =
+    (quickFilter.trim() ? 1 : 0) +
+    (hasCustomCutoff ? 1 : 0) +
+    (pinPreset !== "folio" ? 1 : 0);
 
   const computedRows = useMemo(() => {
     const baseRows = sabanaQuery.data?.rows ?? [];
@@ -282,12 +289,12 @@ export function SabanaView({
   if (!activeRanchId) {
     return (
       <RanchContextNotice
-        eyebrow="Sábana oficial (A–X)"
+        eyebrow="Tabla general"
         multiRanch={multiRanch}
         loading={ranchesLoading}
         error={ranchesError}
         onRetry={onRetryRanches}
-        contextLabel="la sábana oficial"
+        contextLabel="la tabla general"
       />
     );
   }
@@ -300,7 +307,7 @@ export function SabanaView({
     sabanaQuery.isError && sabanaQuery.error instanceof Error
       ? sabanaQuery.error.message
       : sabanaQuery.isError
-        ? "No se pudo cargar la sábana del rancho."
+        ? "No se pudo cargar la tabla general del rancho."
         : "";
 
   const isExporting = exportState.status === "exporting";
@@ -319,14 +326,11 @@ export function SabanaView({
     <section className="sabana-section">
       <div className="page-head">
         <div>
-          <p className="eyebrow">
-            RF-WEB-05 · Sábana oficial (24 columnas A–X)
-          </p>
-          <h1>{ranchName ? `Sábana · ${ranchName}` : "Sábana oficial del rebaño"}</h1>
+          <p className="eyebrow">Reporte completo (24 columnas A–X)</p>
+          <h1>{ranchName ? `Tabla general · ${ranchName}` : "Tabla general del rebaño"}</h1>
           <p className="intro">
-            Vista tabular virtualizada compatible con{" "}
-            <code>SABANA OCT 2026 DORPER.xlsx</code>. Edades calculadas contra
-            fecha de corte (<code>meses = días / 30.0</code>).
+            Vista completa del rebaño en formato de hoja de cálculo con exportación
+            a Excel (.xlsx) y edades calculadas a la fecha de corte.
           </p>
         </div>
         <div className="sabana-head-right">
@@ -392,7 +396,7 @@ export function SabanaView({
                 ? "Preparando archivo Excel (.xlsx) en el servidor…"
                 : exportState.progress.phase === "saving"
                   ? "Archivo generado, iniciando descarga…"
-                  : "Descargando Sábana en Excel (.xlsx)…"}
+                  : "Descargando tabla general en Excel (.xlsx)…"}
             </strong>
             <span className="sabana-export-meta">
               {exportState.progress.percent !== null &&
@@ -408,7 +412,7 @@ export function SabanaView({
           <div
             className="sabana-progress-track"
             role="progressbar"
-            aria-label="Progreso de exportación de Sábana en Excel"
+            aria-label="Progreso de exportación de tabla general en Excel"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={exportState.progress.percent ?? undefined}
@@ -437,7 +441,7 @@ export function SabanaView({
         >
           <div className="sabana-export-banner-row">
             <span>
-              Sábana exportada correctamente:{" "}
+              Tabla general exportada correctamente:{" "}
               <code>{exportState.filename}</code> (
               {formatByteSize(exportState.bytes)}).
             </span>
@@ -455,7 +459,7 @@ export function SabanaView({
       {canExport && exportState.status === "error" && (
         <div className="sabana-export-banner is-error" role="alert">
           <div className="sabana-export-banner-body">
-            <strong>No se pudo descargar la Sábana en Excel</strong>
+            <strong>No se pudo descargar la tabla general en Excel</strong>
             <p>{exportState.message}</p>
           </div>
           <div className="sabana-export-banner-actions">
@@ -479,13 +483,13 @@ export function SabanaView({
         </div>
       )}
 
-      <form className="filters-card sabana-filters-card" onSubmit={handleFilterSubmit}>
-        <div className="sabana-filter-grid">
-          <label className="filter-field">
-            <span>Buscar en servidor (folio, ADN, CHIP, padre/madre)</span>
+      <form className="sabana-filters-card" onSubmit={handleFilterSubmit}>
+        <div className="sabana-primary-row">
+          <label className="sabana-field">
+            <span>Buscar ejemplar</span>
             <input
               type="search"
-              placeholder="Ej. 79, 484000123456, Dorper…"
+              placeholder="Folio, chip SINIIGA, ADN, padre o madre…"
               value={draftFilters.q}
               onChange={(e) =>
                 setDraftFilters((prev) => ({ ...prev, q: e.target.value }))
@@ -493,7 +497,7 @@ export function SabanaView({
             />
           </label>
 
-          <label className="filter-field">
+          <label className="sabana-field">
             <span>Sexo</span>
             <select
               value={draftFilters.sexo}
@@ -510,11 +514,11 @@ export function SabanaView({
             </select>
           </label>
 
-          <label className="filter-field">
+          <label className="sabana-field">
             <span>Raza</span>
             <input
               type="text"
-              placeholder="Ej. DORPER, KATAHDIN…"
+              placeholder="Ej. Dorper, Katahdin…"
               value={draftFilters.raza}
               onChange={(e) =>
                 setDraftFilters((prev) => ({ ...prev, raza: e.target.value }))
@@ -522,7 +526,7 @@ export function SabanaView({
             />
           </label>
 
-          <label className="filter-field">
+          <label className="sabana-field">
             <span>Estado</span>
             <select
               value={draftFilters.estado}
@@ -539,15 +543,83 @@ export function SabanaView({
               <option value="DECEASED">Fallecido</option>
             </select>
           </label>
+
+          <div className="sabana-primary-actions">
+            <button
+              type="submit"
+              className="primary sabana-submit-btn"
+              disabled={sabanaQuery.isFetching}
+            >
+              {sabanaQuery.isFetching ? "Consultando…" : "Aplicar"}
+            </button>
+            <button
+              type="button"
+              className={
+                "sabana-options-toggle" + (showTableOptions ? " is-open" : "")
+              }
+              aria-expanded={showTableOptions}
+              aria-controls="sabana-table-options"
+              onClick={() => setShowTableOptions((prev) => !prev)}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="4" y1="21" x2="4" y2="14" />
+                <line x1="4" y1="10" x2="4" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12" y2="3" />
+                <line x1="20" y1="21" x2="20" y2="16" />
+                <line x1="20" y1="12" x2="20" y2="3" />
+                <line x1="1" y1="14" x2="7" y2="14" />
+                <line x1="9" y1="8" x2="15" y2="8" />
+                <line x1="17" y1="16" x2="23" y2="16" />
+              </svg>
+              <span>Opciones</span>
+              {activeOptionsCount > 0 && (
+                <span className="sabana-options-badge">{activeOptionsCount}</span>
+              )}
+              <svg
+                className="sabana-options-chevron"
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            {(hasActiveServerFilters || quickFilter) && (
+              <button
+                type="button"
+                className="link-button sabana-clear-btn"
+                onClick={handleClearFilters}
+              >
+                Limpiar
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="sabana-toolbar-row">
-          <div className="sabana-toolbar-controls">
-            <label className="sabana-inline-control">
-              <span>Filtro rápido local</span>
+        {showTableOptions && (
+          <div id="sabana-table-options" className="sabana-options-drawer">
+            <label className="sabana-inline-control sabana-quick-control">
+              <span>Filtro rápido en tabla</span>
               <input
                 type="search"
-                placeholder="Filtrar filas cargadas al instante…"
+                placeholder="Filtrar filas visibles al instante…"
                 value={quickFilter}
                 onChange={(e) => setQuickFilter(e.target.value)}
               />
@@ -563,7 +635,7 @@ export function SabanaView({
               />
             </label>
 
-            {hasValidCustomCutoff && cutoffDateOverride !== serverCutoffIso && (
+            {hasCustomCutoff && (
               <button
                 type="button"
                 className="link-button"
@@ -586,26 +658,7 @@ export function SabanaView({
               </select>
             </label>
           </div>
-
-          <div className="sabana-toolbar-actions">
-            {(hasActiveServerFilters || quickFilter) && (
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={handleClearFilters}
-              >
-                Limpiar filtros
-              </button>
-            )}
-            <button
-              type="submit"
-              className="primary sabana-submit-btn"
-              disabled={sabanaQuery.isFetching}
-            >
-              {sabanaQuery.isFetching ? "Consultando…" : "Aplicar filtros"}
-            </button>
-          </div>
-        </div>
+        )}
       </form>
 
       {sabanaQuery.data?.truncated && (
@@ -618,11 +671,11 @@ export function SabanaView({
 
       {isInitialLoading ? (
         <section className="empty-panel" role="status" aria-live="polite">
-          <p className="muted">Cargando sábana oficial de 24 columnas…</p>
+          <p className="muted">Cargando tabla general de 24 columnas…</p>
         </section>
       ) : errorMessage ? (
         <section className="empty-panel">
-          <p className="eyebrow">Error al consultar sábana</p>
+          <p className="eyebrow">Error al consultar tabla general</p>
           <h2>No se pudo cargar el reporte</h2>
           <p className="error" role="alert">
             {errorMessage}
@@ -641,11 +694,11 @@ export function SabanaView({
       ) : displayedCount === 0 ? (
         <section className="empty-panel">
           <p className="eyebrow">Sin resultados</p>
-          <h2>No hay ejemplares para mostrar en la sábana</h2>
+          <h2>No hay ejemplares para mostrar en la tabla general</h2>
           <p className="intro">
             {hasActiveServerFilters || quickFilter
               ? "Prueba ajustando o limpiando los filtros activos."
-              : "Este rancho aún no tiene ejemplares registrados en v_sabana."}
+              : "Este rancho aún no tiene ejemplares registrados."}
           </p>
           {(hasActiveServerFilters || quickFilter) && (
             <button
@@ -663,11 +716,8 @@ export function SabanaView({
             <span>
               Mostrando{" "}
               <strong>{displayedCount.toLocaleString("es-MX")}</strong>{" "}
-              {displayedCount === 1 ? "fila" : "filas"} ·{" "}
-              <span>
-                Renderizadas en DOM:{" "}
-                <strong>{virtualRows.length}</strong> (virtualización activa)
-              </span>
+              {displayedCount === 1 ? "fila" : "filas"} · Corte:{" "}
+              <strong>{effectiveCutoffIso}</strong>
             </span>
             {sabanaQuery.isFetching && (
               <span className="muted" role="status" aria-live="polite">
@@ -680,7 +730,7 @@ export function SabanaView({
             ref={tableContainerRef}
             className="sabana-scroll-container"
             tabIndex={0}
-            aria-label="Tabla virtualizada de la sábana oficial de 24 columnas A a X"
+            aria-label="Tabla general de 24 columnas A a X"
           >
             <table
               className="sabana-table"

@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getDestinationMeta } from '../../utils/domainLabels';
 import { formatDateEs, formatPct } from '../../utils/formatters';
 import type {
   UnproductiveFemaleAlert,
   UnproductiveFemalesSummary,
 } from './analyticsOverview';
 
-type DestinationFilter = 'ALERTS' | 'CULL' | 'SELL' | 'ALL';
 type ReasonFilter = 'ALL' | 'MORTALITY' | 'INFERTILITY' | 'BOTH';
 
 export interface UnproductiveFemalesPanelProps {
@@ -98,13 +96,12 @@ export function UnproductiveFemalesPanel({
   canOpenAnimalDetail,
 }: UnproductiveFemalesPanelProps) {
   const [search, setSearch] = useState('');
-  const [destinationFilter, setDestinationFilter] =
-    useState<DestinationFilter>('ALERTS');
+  const [showAllEvaluated, setShowAllEvaluated] = useState(false);
   const [reasonFilter, setReasonFilter] = useState<ReasonFilter>('ALL');
 
   useEffect(() => {
     setSearch('');
-    setDestinationFilter('ALERTS');
+    setShowAllEvaluated(false);
     setReasonFilter('ALL');
   }, [activeRanchId]);
 
@@ -112,13 +109,7 @@ export function UnproductiveFemalesPanel({
     const queryText = search.trim().toLowerCase();
 
     return summary.items.filter((item) => {
-      if (destinationFilter === 'ALERTS' && !item.isAlertCandidate) {
-        return false;
-      }
-      if (destinationFilter === 'CULL' && item.suggestion !== 'CULL') {
-        return false;
-      }
-      if (destinationFilter === 'SELL' && item.suggestion !== 'SELL') {
+      if (!showAllEvaluated && !item.isAlertCandidate) {
         return false;
       }
 
@@ -152,16 +143,14 @@ export function UnproductiveFemalesPanel({
 
       return true;
     });
-  }, [summary.items, destinationFilter, reasonFilter, search]);
+  }, [summary.items, showAllEvaluated, reasonFilter, search]);
 
   const hasActiveFilters =
-    search.trim().length > 0 ||
-    destinationFilter !== 'ALERTS' ||
-    reasonFilter !== 'ALL';
+    search.trim().length > 0 || showAllEvaluated || reasonFilter !== 'ALL';
 
   function resetFilters() {
     setSearch('');
-    setDestinationFilter('ALERTS');
+    setShowAllEvaluated(false);
     setReasonFilter('ALL');
   }
 
@@ -229,7 +218,7 @@ export function UnproductiveFemalesPanel({
       >
         <div className="filter-title">
           <div className="filter-title-left">
-            <strong>Filtrar vientres y destinos CULL / SELL</strong>
+            <strong>Filtrar vientres improductivos</strong>
             <span className="filter-count-badge">
               {filteredItems.length}{' '}
               {filteredItems.length === 1 ? 'vientre' : 'vientres'}
@@ -246,7 +235,7 @@ export function UnproductiveFemalesPanel({
           )}
         </div>
 
-        <div className="analytics-filter-grid">
+        <div className="analytics-filter-grid analytics-filter-grid-2">
           <label>
             Buscar por folio o ID
             <input
@@ -255,31 +244,6 @@ export function UnproductiveFemalesPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-          </label>
-
-          <label>
-            Destino sugerido
-            <select
-              value={destinationFilter}
-              onChange={(e) =>
-                setDestinationFilter(e.target.value as DestinationFilter)
-              }
-            >
-              <option value="ALERTS">
-                Todas las alertas CULL / SELL ({summary.alertItems.length})
-              </option>
-              <option value="CULL">
-                CULL · Desecho a rastro ({summary.cullCount})
-              </option>
-              <option value="SELL">
-                SELL · Venta recomendada ({summary.sellCount})
-              </option>
-              {summary.breedingCount > 0 && (
-                <option value="ALL">
-                  Incluir en cría / BREEDING ({summary.items.length})
-                </option>
-              )}
-            </select>
           </label>
 
           <label>
@@ -297,22 +261,22 @@ export function UnproductiveFemalesPanel({
         </div>
       </section>
 
-      {summary.alertItems.length === 0 && destinationFilter === 'ALERTS' ? (
+      {summary.alertItems.length === 0 && !showAllEvaluated ? (
         <section className="empty-panel">
           <p className="eyebrow">Sin alertas críticas</p>
-          <h1>No hay hembras marcadas con CULL o SELL</h1>
+          <h1>No hay vientres con alertas críticas</h1>
           <p className="intro">
             Las {summary.breedingCount} hembras evaluadas en{' '}
-            {ranchName || 'el rancho activo'} permanecen aptas para cría (
-            <code>BREEDING</code>).
+            {ranchName || 'el rancho activo'} no presentan alertas de
+            infertilidad ni mortalidad crítica.
           </p>
           {summary.breedingCount > 0 && (
             <button
               type="button"
               className="secondary-button empty-reset-button"
-              onClick={() => setDestinationFilter('ALL')}
+              onClick={() => setShowAllEvaluated(true)}
             >
-              Ver hembras evaluadas (BREEDING)
+              Ver hembras evaluadas
             </button>
           )}
         </section>
@@ -321,7 +285,7 @@ export function UnproductiveFemalesPanel({
           <p className="eyebrow">Sin coincidencias</p>
           <h1>Ningún vientre coincide con el filtro actual</h1>
           <p className="intro">
-            Ajusta el criterio de búsqueda, destino CULL/SELL o motivo de alerta.
+            Ajusta el criterio de búsqueda o el motivo de alerta.
           </p>
           <button
             type="button"
@@ -334,10 +298,10 @@ export function UnproductiveFemalesPanel({
       ) : (
         <section
           className="table"
-          aria-label="Lista de vientres improductivos con destino sugerido CULL o SELL"
+          aria-label="Lista de vientres improductivos evaluados"
         >
           <div className="table-head">
-            <b>Lista de vientres evaluados (CULL / SELL)</b>
+            <b>Lista de vientres evaluados</b>
             <span>
               {loading
                 ? 'Actualizando…'
@@ -356,12 +320,10 @@ export function UnproductiveFemalesPanel({
                   <th className="num">% Preñez</th>
                   <th className="num">% Mortalidad crías</th>
                   <th>Último parto / estado</th>
-                  <th>Destino sugerido</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredItems.map((item) => {
-                  const destMeta = getDestinationMeta(item.suggestion);
                   const mortalityInfo = getMortalityReasonDetail(item);
                   const infertilityInfo = getInfertilityReasonDetail(item);
                   const hasCriticalRowAlert =
@@ -510,13 +472,6 @@ export function UnproductiveFemalesPanel({
                                 : '—'}
                           </span>
                         )}
-                      </td>
-
-                      <td>
-                        <div className={destMeta.badgeClass}>
-                          <strong>{destMeta.code}</strong>
-                          <span>{destMeta.label}</span>
-                        </div>
                       </td>
                     </tr>
                   );
