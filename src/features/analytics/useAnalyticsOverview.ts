@@ -5,7 +5,8 @@ import { normalizeReproductiveOverview } from './analyticsOverview';
 export function useAnalyticsOverview(
   username: string,
   activeRanchId: string | null,
-  errorFallbackLabel: string
+  errorFallbackLabel: string,
+  enabled = true
 ) {
   const query = useQuery({
     queryKey: ['analytics', 'overview', username, activeRanchId] as const,
@@ -16,7 +17,7 @@ export function useAnalyticsOverview(
       });
       return normalizeReproductiveOverview(res);
     },
-    enabled: Boolean(activeRanchId),
+    enabled: Boolean(enabled && activeRanchId),
   });
 
   const rawError = query.error;

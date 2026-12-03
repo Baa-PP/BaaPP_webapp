@@ -37,6 +37,7 @@ import {
 import { RanchContextNotice } from './components/RanchContextNotice';
 import { LoginPage } from './features/auth/LoginPage';
 import { BirthsView } from './features/births/BirthsView';
+import { HomeMenuView } from './features/home/HomeMenuView';
 import { AnimalCertificate } from './features/inventory/AnimalCertificate';
 import { fetchAnimalDetail } from './features/inventory/inventoryApi';
 import { InventoryView } from './features/inventory/InventoryView';
@@ -78,7 +79,7 @@ const SabanaView = lazy(() =>
 );
 
 function getRouteFromHash(): string {
-  return location.hash.replace(/^#\/?/, '') || 'inventario';
+  return location.hash.replace(/^#\/?/, '') || 'inicio';
 }
 
 function LazyPanel({
@@ -338,6 +339,10 @@ function PortalApp() {
           </p>
         </section>
       );
+    }
+
+    if (url === 'inicio') {
+      return <HomeMenuView {...sharedRanchProps} session={session} />;
     }
 
     if (url === 'sabana' && canViewSabana) {

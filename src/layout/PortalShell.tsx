@@ -9,6 +9,7 @@ import {
   canManageWorkers,
   canSabana,
   defaultRoute,
+  hasAnyModuleAccess,
   isAuditRole,
 } from '../auth/permissions';
 import type { Session } from '../auth/session';
@@ -99,6 +100,12 @@ export function PortalShell({
   const detail = url.startsWith('inventario/');
 
   const navItems: NavItem[] = [
+    {
+      href: '#/inicio',
+      label: 'Menú principal',
+      active: url === 'inicio',
+      visible: hasAnyModuleAccess(session),
+    },
     {
       href: '#/inventario',
       label: 'Inventario y Reseña',

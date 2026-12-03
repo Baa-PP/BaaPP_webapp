@@ -15,6 +15,7 @@ import {
 import { buildPendingWeaningsSummary } from './pendingWeanings';
 import {
   MORTALITY_ALERT_THRESHOLD_PCT,
+  type HerdSummaryMetric,
   type ReproductiveOverview,
   type SeasonReproductionMetric,
 } from './types';
@@ -446,7 +447,24 @@ export function normalizeReproductiveOverview(
     ranchWeaningTargetDays
   );
 
+  const rawHerd = rootObj ? asRecord(rootObj.herd ?? rootObj.resumenRancho) : null;
+  const herd: HerdSummaryMetric | null = rawHerd
+    ? {
+        activeAnimals: firstValidInt(
+          rawHerd.activeAnimals,
+          rawHerd.animalesActivos,
+          rawHerd.animales_activos
+        ),
+        females: firstValidInt(rawHerd.females, rawHerd.hembras),
+        pregnant: firstValidInt(rawHerd.pregnant, rawHerd.cargadas),
+        lambs: firstValidInt(rawHerd.lambs, rawHerd.corderos),
+        males: firstValidInt(rawHerd.males, rawHerd.machos),
+        studRams: firstValidInt(rawHerd.studRams, rawHerd.sementales),
+      }
+    : null;
+
   return {
+    herd,
     seasons,
     overallPregnancyPct: pregnancyAgg.value,
     pregnancyRatio: pregnancyAgg.ratio,

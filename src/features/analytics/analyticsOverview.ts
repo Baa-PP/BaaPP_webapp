@@ -8,6 +8,7 @@ export {
   type GrowthDestinationSuggestion,
   type GrowthOverviewSummary,
   type GrowthRankEntryRecord,
+  type HerdSummaryMetric,
   type MortalityWeaningSummary,
   type PendingWeaningRecord,
   type PendingWeaningsSummary,

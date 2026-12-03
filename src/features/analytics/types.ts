@@ -206,7 +206,17 @@ export interface PendingWeaningsSummary {
   hasData: boolean;
 }
 
+export interface HerdSummaryMetric {
+  activeAnimals: number | null;
+  females: number | null;
+  pregnant: number | null;
+  lambs: number | null;
+  males: number | null;
+  studRams: number | null;
+}
+
 export interface ReproductiveOverview {
+  herd: HerdSummaryMetric | null;
   seasons: SeasonReproductionMetric[];
   overallPregnancyPct: number | null;
   pregnancyRatio: RatioAggregate | null;

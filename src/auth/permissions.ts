@@ -85,9 +85,7 @@ export function hasAnyModuleAccess(s: Session): boolean {
 }
 
 export function defaultRoute(s: Session): string {
-  if (canInventory(s)) return '/inventario';
-  if (canSabana(s)) return '/sabana';
-  if (canAnalytics(s)) return '/indicadores';
+  if (hasAnyModuleAccess(s)) return '/inicio';
   return '/sin-permisos';
 }
 
@@ -100,6 +98,7 @@ const ANALYTICS_ROUTE_TITLES: Record<string, string> = {
 };
 
 const KNOWN_STATIC_ROUTES = new Set([
+  'inicio',
   'sabana',
   'sin-permisos',
   'auditoria-nacimientos',
@@ -118,6 +117,9 @@ export function getAllowedRouteRedirect(
   }
   if (url === 'login') {
     return defaultRoute(s);
+  }
+  if (url === 'inicio' && !hasAnyModuleAccess(s)) {
+    return '/sin-permisos';
   }
   if (url === 'auditoria-nacimientos' && !isAuditRole(s.role)) {
     return defaultRoute(s);
@@ -158,6 +160,9 @@ export function getPageTitle(s: Session | null, url: string): string {
   }
   if (!hasAnyModuleAccess(s) || url === 'sin-permisos') {
     return 'Sin módulos habilitados';
+  }
+  if (url === 'inicio') {
+    return 'Menú principal';
   }
   if (url === 'sabana' && canSabana(s)) {
     return 'Tabla general';
